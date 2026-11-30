@@ -16,6 +16,26 @@
     var ICONS = util.icons;
     var escapeHtml = util.escapeHtml;
 
+    function parseSources(list) {
+      if (!list || !list.length) return [];
+      var seen = {}, items = [];
+      list.forEach(function (a) {
+        var c = a && a.url_citation;
+        if (!c || !c.url || seen[c.url]) return;
+        if (!/^https?:\/\//i.test(c.url)) return;
+        seen[c.url] = 1;
+        items.push({ url: c.url, title: c.title || c.url });
+      });
+      return items.slice(0, 8);
+    }
+
+    function assistantMsg(st) {
+      var m = { role: 'assistant', content: st.acc };
+      if (st.sources && st.sources.length) m.sources = st.sources;
+      if (st.reasoning) { m.reasoning = st.reasoning; m.thinkSeconds = st.thinkSeconds; }
+      return m;
+    }
+
     function updateInputPlaceholder() {
       /* 暂停提示优先；分享视图只读，一律用原本占位文字。 */
       if (S.isStreaming && S.isPaused) {
@@ -61,12 +81,11 @@
         return;
       }
       var remain = st.target.length - st.shown.length;
-      var step = remain > 200 ? 6 : remain > 60 ? 3 : 1;
+      var step = remain > 200 ? 8 : remain > 60 ? 4 : 1;
       st.shown = st.target.slice(0, st.shown.length + step);
-      st.el.innerHTML = A.markdown.renderMD(st.shown);
-      /* 公式渲染器迟到时先把土黄源码换成排好版的公式，流式期间不整屏重绘 */
-      if (A.markdown.katexReady() && st.el.querySelector('.ai-formula-fallback')) {
-        st.el.innerHTML = A.markdown.renderMD(st.shown);
+      st.bodyEl.innerHTML = A.markdown.renderMD(st.shown);
+      if (A.markdown.katexReady() && st.bodyEl.querySelector('.ai-formula-fallback')) {
+        st.bodyEl.innerHTML = A.markdown.renderMD(st.shown);
       }
       if (st.cursor) st.el.appendChild(st.cursor);
       A.messages.scrollToBottom();
@@ -140,16 +159,28 @@
       removeContinueButton();
       if (st.timer) { clearInterval(st.timer); st.timer = null; }
 
+      if (!error && st.annotations && !st.sourcesAdded) {
+        st.sources = parseSources(st.annotations);
+        st.sourcesAdded = true;
+      }
+      if (st.thinkEl && st.thinkStart) {
+        st.thinkSeconds = Math.max(1, Math.round((Date.now() - st.thinkStart) / 1000));
+        var finalTime = st.thinkEl.querySelector('.ai-think-time');
+        if (finalTime) finalTime.textContent = '思考用时 ' + st.thinkSeconds + ' 秒';
+        st.thinkEl.classList.add('done');
+      }
+
       if (st.shown.length < st.target.length) {
         st.shown = st.target;
-        st.el.innerHTML = A.markdown.renderMD(st.shown);
+        st.bodyEl.innerHTML = A.markdown.renderMD(st.shown);
       }
       if (st.cursor && st.cursor.parentNode) st.cursor.remove();
+      if (!error && st.sources && st.sources.length) A.messages.appendSources(st.el, st.sources);
 
       if (error) {
         if (error.name === 'AbortError') {
           if (st.acc.trim()) {
-            S.history.push({ role: 'assistant', content: st.acc });
+            S.history.push(assistantMsg(st));
             A.storage.saveHistory(S.history);
             A.messages.attachMsgActions(st.el, st.acc, 'ai', S.history.length - 1);
             A.nav.build();
@@ -165,7 +196,7 @@
         st.el.className = 'ai-msg err';
         st.el.textContent = cfg.messages.noReply;
       } else {
-        S.history.push({ role: 'assistant', content: st.acc });
+        S.history.push(assistantMsg(st));
         A.storage.saveHistory(S.history);
         A.messages.attachMsgActions(st.el, st.acc, 'ai', S.history.length - 1);
         A.nav.build();
@@ -190,6 +221,7 @@
       if (S.isStreaming && !S.isPaused) return;
       var text = D.inputEl.value.trim();
       if (!text && !S.pendingAttachments.length) return;
+      var preset = cfg.presets[S.cfg.preset] || {};
       if (!A.core.hasValidCfg()) { A.core.showConfig(); return; }
       if (S.isStreaming && S.isPaused) abortCurrentStream();
 
@@ -222,13 +254,18 @@
       var aiDiv = document.createElement('div');
       aiDiv.className = 'ai-msg ai';
       D.msgsEl.appendChild(aiDiv);
+      var thinkDiv = preset.thinkingMode ? A.messages.appendThink(aiDiv, '', false) : null;
+      var bodyEl = document.createElement('div');
+      aiDiv.appendChild(bodyEl);
       var cursor = document.createElement('span');
       cursor.className = 'ai-cursor';
       aiDiv.appendChild(cursor);
 
       var st = S.typeState;
       st.target = ''; st.shown = ''; st.timer = null;
-      st.el = aiDiv; st.cursor = cursor; st.acc = ''; st.continueBtn = null;
+      st.el = aiDiv; st.bodyEl = bodyEl; st.cursor = cursor; st.acc = ''; st.continueBtn = null;
+      st.annotations = null; st.sourcesAdded = false; st.sources = null;
+      st.thinkEl = thinkDiv; st.reasoning = ''; st.thinkStart = thinkDiv ? Date.now() : 0;
 
       S.isStreaming = true;
       S.isPaused = false;
@@ -239,20 +276,37 @@
       var myToken = ++S.streamToken;
       S.controller = new AbortController();
       var url = S.cfg.base.replace(/\/+$/, '') + '/chat/completions';
-      fetch(url, {
+      var requestBody = {
+        model: S.cfg.model,
+        messages: messages,
+        stream: true,
+        temperature: L.temperature
+      };
+      if (preset.nonThinking) requestBody.thinking = { type: 'disabled' };
+      if (preset.thinkingMode) {
+        requestBody.thinking = { type: 'enabled' };
+        requestBody.reasoning_effort = 'high';
+        delete requestBody.temperature;
+      }
+      if (preset.webSearch) {
+        /* 联网-思考保留已开的思考，联网-非思考才强制关 */
+        if (!preset.thinkingMode) {
+          requestBody.thinking = { type: 'disabled' };
+          delete requestBody.reasoning_effort;
+        }
+        requestBody.tools = [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }];
+      }
+      var authKey = S.cfg.key;
+      var reqPromise = fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + S.cfg.key
+          'Authorization': 'Bearer ' + authKey
         },
-        body: JSON.stringify({
-          model: S.cfg.model,
-          messages: messages,
-          stream: true,
-          temperature: L.temperature
-        }),
+        body: JSON.stringify(requestBody),
         signal: S.controller.signal
-      }).then(function (res) {
+      });
+      reqPromise.then(function (res) {
         if (myToken !== S.streamToken) throw new Error('__stale_stream__');
         if (!res.ok) {
           return res.text().then(function (txt) {
@@ -282,8 +336,19 @@
               if (data === '[DONE]') continue;
               try {
                 var json = JSON.parse(data);
-                var delta = (json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content) ||
-                  (json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
+                var choice = json.choices && json.choices[0];
+                var d = (choice && choice.delta) || (choice && choice.message) || {};
+                if (d.annotations && d.annotations.length) S.typeState.annotations = d.annotations;
+                if (d.reasoning_content && S.typeState.thinkEl) {
+                  var stp = S.typeState;
+                  stp.reasoning += d.reasoning_content;
+                  var tb = stp.thinkEl.querySelector('.ai-think-body');
+                  if (tb) tb.textContent = stp.reasoning;
+                  var tt = stp.thinkEl.querySelector('.ai-think-time');
+                  if (tt) tt.textContent = '已思考 ' + Math.max(1, Math.round((Date.now() - stp.thinkStart) / 1000)) + ' 秒';
+                  A.messages.scrollToBottom();
+                }
+                var delta = d.content || '';
                 if (delta) {
                   S.typeState.acc += delta;
                   S.typeState.target += delta;

@@ -88,6 +88,64 @@
       div.appendChild(wrap);
     }
 
+    function appendThink(parent, text, collapsed, seconds) {
+      var box = document.createElement('div');
+      box.className = 'ai-think' + (collapsed ? ' collapsed' : '');
+      var head = document.createElement('div');
+      head.className = 'ai-think-head';
+      head.innerHTML = '<span>思考过程</span><span class="ai-think-time"></span><span class="ai-think-toggle">' + (collapsed ? '展开' : '收起') + '</span>';
+      var body = document.createElement('div');
+      body.className = 'ai-think-body';
+      body.textContent = text || '';
+      head.addEventListener('click', function () {
+        var off = box.classList.toggle('collapsed');
+        head.querySelector('.ai-think-toggle').textContent = off ? '展开' : '收起';
+      });
+      box.appendChild(head);
+      box.appendChild(body);
+      if (seconds) box.querySelector('.ai-think-time').textContent = '思考用时 ' + seconds + ' 秒';
+      parent.appendChild(box);
+      return box;
+    }
+
+    function appendSources(parent, list) {
+      if (!parent || !list || !list.length) return null;
+      var box = document.createElement('div');
+      box.className = 'ai-sources';
+      var head = document.createElement('div');
+      head.className = 'ai-sources-head';
+      head.innerHTML = '<span>参考来源</span><span class="ai-sources-toggle">收起</span>';
+      var body = document.createElement('div');
+      body.className = 'ai-sources-body';
+      list.forEach(function (s, i) {
+        var a = document.createElement('a');
+        a.className = 'ai-source';
+        a.href = s.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        var n = document.createElement('span');
+        n.className = 'ai-source-n';
+        n.textContent = String(i + 1);
+        var t = document.createElement('span');
+        t.className = 'ai-source-t';
+        t.textContent = s.title || s.url;
+        var host = document.createElement('span');
+        host.className = 'ai-source-host';
+        try { host.textContent = new URL(s.url).hostname.replace(/^www\./, ''); }
+        catch (e) { host.textContent = ''; }
+        a.appendChild(n); a.appendChild(t); a.appendChild(host);
+        body.appendChild(a);
+      });
+      head.addEventListener('click', function () {
+        var off = box.classList.toggle('collapsed');
+        head.querySelector('.ai-sources-toggle').textContent = off ? '展开' : '收起';
+      });
+      box.appendChild(head);
+      box.appendChild(body);
+      parent.appendChild(box);
+      return box;
+    }
+
     function addMsg(role, text, idx, opts) {
       opts = opts || {};
       var div = document.createElement('div');
@@ -155,7 +213,11 @@
           }
           div.dataset.q = '1';
         } else {
-          div.innerHTML = A.markdown.renderMD(m.content);
+          if (m.reasoning) appendThink(div, m.reasoning, true, m.thinkSeconds);
+          var body = document.createElement('div');
+          body.innerHTML = A.markdown.renderMD(m.content);
+          div.appendChild(body);
+          if (m.sources && m.sources.length) appendSources(div, m.sources);
         }
         attachMsgActions(div, copyText, m.role === 'user' ? 'user' : 'ai', i);
         if (S.selecting && !S.isSharedView) {
@@ -339,6 +401,8 @@
 
     return {
       attachMsgActions: attachMsgActions,
+      appendThink: appendThink,
+      appendSources: appendSources,
       addMsg: addMsg,
       renderHistory: renderHistory,
       scrollToBottom: scrollToBottom,

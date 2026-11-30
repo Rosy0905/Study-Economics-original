@@ -46,13 +46,32 @@
 
   function encodeConv(h) {
     try {
+      var list = (h || []).filter(Boolean);
+      if (!list.length) return '';
+      var hasThink = list.some(function (m) { return !!m.reasoning; });
+      var hasSources = list.some(function (m) { return Array.isArray(m.sources) && m.sources.length; });
+      if (hasThink || hasSources) {
+        var slim = list.map(function (m) {
+          var o = {
+            role: m.role,
+            content: stripCtrl((m.content || '').replace(/<img[^>]*>/gi, '')),
+            reasoning: m.reasoning ? stripCtrl(m.reasoning) : '',
+            thinkSeconds: m.thinkSeconds || 0
+          };
+          if (Array.isArray(m.sources) && m.sources.length) {
+            o.sources = m.sources.slice(0, 8).map(function (s) {
+              return { url: stripCtrl(s.url || ''), title: stripCtrl(s.title || '') };
+            });
+          }
+          return o;
+        });
+        return packConv(String.fromCharCode(2) + '3' + JSON.stringify(slim) + String.fromCharCode(2));
+      }
       var parts = [];
-      (h || []).forEach(function (m) {
-        if (!m) return;
+      list.forEach(function (m) {
         var c = stripCtrl((m.content || '').replace(/<img[^>]*>/gi, ''));
         parts.push((m.role === 'user' ? 'u' : 'a') + c);
       });
-      if (!parts.length) return '';
       return packConv(String.fromCharCode(2) + '2' +
         parts.join(String.fromCharCode(1)) + String.fromCharCode(2));
     } catch (e) {
@@ -65,6 +84,11 @@
     if (!s) return [];
     try {
       var u = unpackConv(s);
+      if (u.length > 2 && u.charCodeAt(0) === 2 && u.charAt(1) === '3' &&
+          u.charCodeAt(u.length - 1) === 2) {
+        var withThink = JSON.parse(u.slice(2, u.length - 1));
+        if (Array.isArray(withThink) && withThink.length) return withThink;
+      }
       if (u.length > 2 && u.charCodeAt(0) === 2 && u.charAt(1) === '2' &&
           u.charCodeAt(u.length - 1) === 2) {
         var segs = u.slice(2, u.length - 1).split(String.fromCharCode(1));

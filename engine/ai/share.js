@@ -18,6 +18,27 @@
 
     var shareImgBusy = false;
     var shareImgDataUrl = '';
+    var SHARES_KEY = 'kb:eco:ai:shares';
+
+    function localShares() {
+      try {
+        var a = JSON.parse(global.localStorage.getItem(SHARES_KEY) || '[]');
+        return Array.isArray(a) ? a : [];
+      } catch (e) { return []; }
+    }
+
+    function saveShares(list) {
+      try { global.localStorage.setItem(SHARES_KEY, JSON.stringify(list.slice(0, 200))); }
+      catch (e) { util.toast('分享记录没能写入本机存储'); }
+    }
+
+    function shareLinkBase() {
+      try {
+        var u = new URL(global.location.href);
+        u.hash = '';
+        return u.toString();
+      } catch (e) { return global.location.origin + global.location.pathname; }
+    }
 
     /* 带 #conv= 打开时还原分享对话，仅查看，不覆盖本地记录。 */
     function loadSharedConv() {
@@ -124,10 +145,109 @@
       if (enc.length > L.shareLinkMax) { util.toast('所选内容过长，请减少勾选'); return; }
       var base = global.location.href.split('#')[0].replace(/[^/]*$/, cfg.sharePage);
       var url = base + '#conv=' + encodeURIComponent(enc);
+      var title = '';
+      for (var i = 0; i < picked.length; i++) {
+        if (picked[i].role === 'user') { title = String(picked[i].content || ''); break; }
+      }
+      title = title.replace(/\s+/g, ' ').trim().slice(0, 40) || '分享的对话';
       util.copy(url, function () {
+        var list = localShares();
+        list.unshift({ title: title, msgs: picked.length, time: Date.now(), url: url, chars: enc.length });
+        saveShares(list);
         util.toast('已复制分享链接（仅含所选 ' + picked.length + ' 条）✅');
         exitSelectMode();
       });
+    }
+
+    function fmtShareTime(t) {
+      var d = new Date(t);
+      var p = function (n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+
+    function escText(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function renderShareList(box) {
+      var list = localShares();
+      if (!list.length) {
+        box.innerHTML = '<div class="ai-share-empty">还没有保存过分享链接。在对话里点分享生成一条，这里就会出现。</div>';
+        return;
+      }
+      box.innerHTML = list.map(function (it, i) {
+        return '<div class="ai-share-row" data-i="' + i + '">' +
+          '<div class="ai-share-info"><div class="ai-share-title">' + escText(it.title || '分享的对话') + '</div>' +
+          '<div class="ai-share-meta">' + fmtShareTime(it.time) + ' · ' + it.msgs + ' 条' +
+          (it.chars ? ' · 链接 ' + it.chars + ' 字' : '') + '</div></div>' +
+          '<div class="ai-share-acts"><button type="button" data-act="copy">复制</button>' +
+          '<button type="button" data-act="del" class="danger">删除</button></div></div>';
+      }).join('');
+      box.onclick = function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (!btn) return;
+        var row = btn.closest('.ai-share-row');
+        if (!row) return;
+        var idx = +row.getAttribute('data-i');
+        var listNow = localShares();
+        var item = listNow[idx];
+        if (!item) return;
+        if (btn.getAttribute('data-act') === 'copy') {
+          util.copy(item.url, function () { util.toast('分享链接已复制 ✅'); });
+        } else if (btn.getAttribute('data-act') === 'del') {
+          if (!global.KB || !global.KB.UI || !global.KB.UI.confirm) {
+            util.toast('确认组件没有加载，暂时无法删除');
+            return;
+          }
+          global.KB.UI.confirm({
+            title: '删除分享',
+            message: '只删除这台设备上的记录，链接本身仍然有效。确定吗？',
+            okText: '删除', cancelText: '取消', danger: true
+          }).then(function (ok) {
+            if (!ok) return;
+            var fresh = localShares();
+            if (!fresh[idx]) return;
+            fresh.splice(idx, 1);
+            saveShares(fresh);
+            renderShareList(box);
+            util.toast('已从本机记录移除');
+          });
+        }
+      };
+    }
+
+    function openShareManage() {
+      var mask = global.document.getElementById('aiShareManageMask');
+      if (!mask) {
+        mask = global.document.createElement('div');
+        mask.className = 'ai-share-mgr-mask';
+        mask.id = 'aiShareManageMask';
+        mask.innerHTML = '<div class="ai-share-mgr">' +
+          '<div class="ai-share-mgr-head"><h3>管理分享</h3>' +
+          '<p class="ai-share-mgr-sub">本机生成过的分享，链接永久有效，随数据备份一起导出。</p></div>' +
+          '<div class="ai-share-mgr-list" id="aiShareMgrList"></div>' +
+          '<div class="ai-share-mgr-foot"><button type="button" class="ai-share-mgr-close">关闭</button></div></div>';
+        global.document.body.appendChild(mask);
+        mask.querySelector('.ai-share-mgr-close').onclick = function () { mask.classList.remove('show'); };
+        mask.addEventListener('click', function (e) { if (e.target === mask) mask.classList.remove('show'); });
+      }
+      mask.classList.add('show');
+      renderShareList(mask.querySelector('#aiShareMgrList'));
+    }
+
+    function bindManageButton() {
+      var btn = global.document.getElementById('aiShareManage');
+      if (btn) return;
+      var anchor = global.document.getElementById('aiShare');
+      if (!anchor || !anchor.parentNode) return;
+      btn = global.document.createElement('button');
+      btn.id = 'aiShareManage';
+      btn.title = '分享管理';
+      btn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14l2 9H3L5 5z"/><path d="M3 14v4a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-4"/><path d="M9 18h6"/></svg>';
+      anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+      btn.addEventListener('click', openShareManage);
     }
 
     function openShareChoice() {
@@ -395,6 +515,7 @@
     }
 
     function bindEvents() {
+      bindManageButton();
       D.msgsEl.addEventListener('click', function (e) {
         if (!S.selecting) return;
         var div = e.target && e.target.closest ? e.target.closest('.ai-msg') : null;
@@ -442,6 +563,7 @@
       updateShareCount: updateShareCount,
       genShareLink: genShareLink,
       generateShareImage: generateShareImage,
+      openShareManage: openShareManage,
       bindEvents: bindEvents
     };
   }

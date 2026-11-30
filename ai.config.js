@@ -28,7 +28,10 @@ window.AI_CONFIG = {
   systemVersion: 'v7',
 
   presets: {
-    deepseek: { name: 'DeepSeek（推荐）', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat', hint: '便宜好用 → platform.deepseek.com' },
+    deepseek: { name: 'DeepSeek 非思考（推荐）', base: 'https://api.deepseek.com/v1', model: 'deepseek-flash', nonThinking: true, hint: '日常问答最快 · 官方模型名 deepseek-flash → platform.deepseek.com' },
+    deepseek_think: { name: 'DeepSeek 思考', base: 'https://api.deepseek.com/v1', model: 'deepseek-flash', thinkingMode: true, hint: '深度思考 · 思考过程可展开收起，带用时 → platform.deepseek.com' },
+    deepseek_web: { name: 'DeepSeek 联网-非思考', base: 'https://api.deepseek.com/v1', model: 'deepseek-flash', nonThinking: true, webSearch: true, hint: '自动联网，回答带来源 → platform.deepseek.com' },
+    deepseek_web_think: { name: 'DeepSeek 联网-思考', base: 'https://api.deepseek.com/v1', model: 'deepseek-flash', thinkingMode: true, webSearch: true, hint: '联网 + 深度思考，边搜边推理，带来源 → platform.deepseek.com' },
     zhipu:    { name: '智谱 GLM',       base: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash', hint: 'glm-4-flash 免费；看图填 glm-4v → open.bigmodel.cn' },
     qwen:     { name: '通义千问',       base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', hint: '阿里云 → dashscope.aliyun.com；看图填 qwen-vl-max' },
     moonshot: { name: 'Kimi (Moonshot)', base: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', hint: '长文本 → platform.moonshot.cn' },

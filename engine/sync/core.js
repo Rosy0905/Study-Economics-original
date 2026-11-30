@@ -177,7 +177,7 @@
          框架键按尾段判，兼容键按全名判，两套都要认。 */
       var AI_HIST_TAILS = [':ai:history'];
       var AI_HIST_NAMES = ['ai_assistant_history_v1'];
-      var AI_CFG_TAILS = [':ai:cfg', ':ai:size', ':ai:sysver'];
+      var AI_CFG_TAILS = [':ai:cfg', ':ai:size', ':ai:sysver', ':ai:shares'];
       var AI_CFG_NAMES = [
         'ai_assistant_cfg_v1', 'ai_assistant_size_v1',
         'ai_assistant_sys_ver', 'ai_cards_last_cfg'
