@@ -67,9 +67,9 @@ button,input,select,textarea,label,a,.rte-bar,.rte-imgctl,.imgctl,.rte-viewer-ba
     /* 编辑态被选中的图片：用 outline 画圈 —— outline 不占布局空间，
            所以默认状态可以不留那 2px 透明边框，选中时画面也不会跳一下。 */
 .note-editor img.rte-sel{box-shadow:0 0 0 3px var(--rte-sel-ring);}
-    /* 富文本里的表格（笔记区原本没有表格样式，这里补上） */
-.note-editor table{border-collapse:collapse;width:100%;margin:6px 0;font-size:14px;line-height:1.55;}
-.note-editor th,.note-editor td{border:1px solid var(--rte-line);padding:5px 9px;min-width:40px;vertical-align:middle;}
+    /* 富文本表格：宽度始终铺满编辑区，列宽不随内联样式 */
+.note-editor table{border-collapse:collapse;width:100% !important;margin:6px 0;font-size:14px;line-height:1.55;}
+.note-editor th,.note-editor td{border:1px solid var(--rte-line);padding:5px 9px;min-width:40px;width:auto !important;vertical-align:middle;}
 .note-editor th{background:var(--rte-code-bg);font-weight:600;text-align:left;}
     /* 行内代码 / 代码块 / 引用块：与正文同一套观感，收藏态同样变暖 */
 .note-editor code{background:var(--rte-code-bg);padding:1px 6px;border-radius:5px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;}

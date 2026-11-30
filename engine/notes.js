@@ -147,10 +147,11 @@
     });
   }
 
-  /* 落盘前还原公式为源码；blob: 地址换回 idb: 引用，保证下次打开仍能取到图。 */
+  /* 落盘前还原公式为源码、洗掉表格内联宽度；blob: 地址换回 idb: 引用 */
   function serialize(editor) {
     var html = String(editor.innerHTML || '').trim();
     if (KB.RichNote && KB.RichNote.deflateMathHtml) html = KB.RichNote.deflateMathHtml(html).trim();
+    if (KB.Editor && KB.Editor.stripTableWidthsHtml) html = KB.Editor.stripTableWidthsHtml(html).trim();
     if (html === '<br>') html = '';
     if (KB.Blobs && KB.Blobs.isUsable()) html = KB.Blobs.serializeHtml(html);
     return html;

@@ -1289,7 +1289,10 @@
             /* 手动设过缩进的卡在勾选框前带一枚「手动」，说明它不跟章节默认值走 */
             indentManualTag.hidden = !c.indentManual;
             questionInput.value = c.question || '';
-            answerEditor.innerHTML = c.answerHtml || '';
+            /* 载入时洗掉表格内联宽度 */
+            answerEditor.innerHTML = (KB.Editor && KB.Editor.stripTableWidthsHtml)
+                ? KB.Editor.stripTableWidthsHtml(c.answerHtml || '')
+                : (c.answerHtml || '');
             subjectSelect.value = (SUBJECTS.indexOf(c.subject) >= 0) ? c.subject : SUBJECTS[0];
             setEditorChapter(c.chapter || '');
         } else {
@@ -1352,6 +1355,8 @@
         var tmp = document.createElement('div');
         tmp.innerHTML = answerEditor.innerHTML;
         tmp.querySelectorAll('img.selected').forEach(function (i) { i.classList.remove('selected'); });
+        /* 保存前洗掉表格内联宽度 */
+        if (KB.Editor && KB.Editor.stripTableInlineWidths) KB.Editor.stripTableInlineWidths(tmp);
         return KB.ImageStore.serialize(tmp.innerHTML.trim());
     }
 

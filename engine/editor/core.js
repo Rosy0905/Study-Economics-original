@@ -293,6 +293,34 @@
         return root.innerHTML;
     }
 
+    /* 表格结构标签上的内联宽度与 width 属性一律移除，宽度由样式表接管；
+       图片的 style="width:65%"（data-insw 基准）不受影响。 */
+    var TBL_TAGS = 'table, thead, tbody, tfoot, tr, th, td, col, colgroup';
+    function stripTableInlineWidths(root) {
+        var n = 0;
+        root.querySelectorAll(TBL_TAGS).forEach(function (el) {
+            if (el.hasAttribute('width')) { el.removeAttribute('width'); n++; }
+            if (el.hasAttribute('style')) {
+                var before = el.getAttribute('style');
+                el.style.removeProperty('width');
+                el.style.removeProperty('max-width');
+                if (el.getAttribute('style') !== before) n++;
+                if (!el.getAttribute('style')) el.removeAttribute('style');
+            }
+        });
+        return n;
+    }
+    function stripTableWidthsHtml(html) {
+        var raw = String(html || '');
+        try {
+            var div = document.createElement('div');
+            div.innerHTML = raw;
+            if (!div.querySelector('table')) return raw;
+            stripTableInlineWidths(div);
+            return div.innerHTML;
+        } catch (e) { return raw; }
+    }
+
     /* 统一门面：页面装配层只认 KB.Editor，不直接摸内核实现 */
     KB.Editor = KB.EditorCore = {
         escapeHtml: escapeHtml,
@@ -309,6 +337,8 @@
         readAndInsertImage: readAndInsertImage,
         discardPending: discardPending,
         flushPending: flushPending,
-        sanitizePastedHtml: sanitizePastedHtml
+        sanitizePastedHtml: sanitizePastedHtml,
+        stripTableInlineWidths: stripTableInlineWidths,
+        stripTableWidthsHtml: stripTableWidthsHtml
     };
 })(window);

@@ -338,12 +338,12 @@
         width: calc(100% - 2em); text-indent: 0; color: var(--mc-card-34);
     }
     .card-answer .answer-inner table {
-        border-collapse: collapse; width: calc(100% - 2em); margin: 6px 0 6px 2em;
+        border-collapse: collapse; width: calc(100% - 2em) !important; margin: 6px 0 6px 2em;
         font-size: 13px; line-height: 1.55; text-indent: 0;
     }
     .card-answer .answer-inner th,
     .card-answer .answer-inner td {
-        border: 1px solid var(--mc-editor-border); padding: 5px 9px;
+        border: 1px solid var(--mc-editor-border); padding: 5px 9px; width: auto !important;
         text-align: left; vertical-align: middle;
     }
     .card-answer .answer-inner th { background: var(--mc-card-35); font-weight: 600; }
@@ -441,7 +441,7 @@
     .card-answer.flush .answer-inner ul,
     .card-answer.flush .answer-inner ol { margin: .4em 0; width: 100%; }
     .card-answer.flush .answer-inner blockquote { margin: .5em 0; width: 100%; }
-    .card-answer.flush .answer-inner table { margin: 6px 0; width: 100%; }
+    .card-answer.flush .answer-inner table { margin: 6px 0; width: 100% !important; }
     .card-answer.flush .answer-inner pre { margin: .5em 0; width: 100%; }
     .card-answer.flush .answer-inner hr { margin: 12px 0; width: 100%; }
     .rich-editor.flush,
@@ -449,7 +449,7 @@
     .rich-editor.flush p.hang { text-indent: 0; }
     .rich-editor.flush p:has(.katex-display) { margin-left: 0; }
     .rich-editor.flush > img { margin-left: 2px; max-width: 100%; }
-    .rich-editor.flush table { margin: 8px 0; width: 100%; }
+    .rich-editor.flush table { margin: 8px 0; width: 100% !important; }
     .rich-editor.flush blockquote { margin: .5em 0; width: 100%; }
     .rich-editor.flush ul, .rich-editor.flush ol { margin: .4em 0; width: 100%; }
     .rich-editor.flush pre { margin: .5em 0; width: 100%; }
@@ -759,10 +759,11 @@
     .rich-editor img.selected {
         box-shadow: 0 0 0 3px var(--mc-editor-04);
     }
-    /* 块级内容与展开态同一套左移对齐；text-indent 归零避免继承后参差。 */
-    .rich-editor table { border-collapse: collapse; width: calc(100% - 2em); margin: 8px 0 8px 2em; font-size: 14px; text-indent: 0; }
+    /* 块级内容与展开态同一套左移对齐；text-indent 归零避免继承后参差；
+       表格宽度 !important 压过内联样式，列宽不随内联样式 */
+    .rich-editor table { border-collapse: collapse; width: calc(100% - 2em) !important; margin: 8px 0 8px 2em; font-size: 14px; text-indent: 0; }
     .rich-editor th, .rich-editor td {
-        border: 1px solid var(--mc-editor-border); padding: 6px 10px; min-width: 40px; vertical-align: top;
+        border: 1px solid var(--mc-editor-border); padding: 6px 10px; min-width: 40px; width: auto !important; vertical-align: top;
     }
     .rich-editor th { background: var(--mc-card-35); font-weight: 600; text-align: left; }
     .rich-editor blockquote { border-left: 4px solid var(--mc-card-33); padding-left: 12px; margin: .5em 0 .5em 2em; width: calc(100% - 2em); text-indent: 0; }
