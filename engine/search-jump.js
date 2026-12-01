@@ -378,7 +378,7 @@
 
         /* ---------- 滚动位置记忆 ----------
            只管「从搜索页跳进来之后按 F5」这一种。正常进来位置由定位决定，
-           刷新时该回到你翻到的地方，而不是重新弹回那张卡。
+           刷新后回到原滚动位置，不重新弹回该卡片。
            用导航类型判断刷新，比记标记稳 —— 重新点一次结果不会被误判成刷新。 */
         var SKEY = 'sj_scroll:' + window.location.pathname;
         var isReload = false;
@@ -448,7 +448,7 @@
         function fill(val, cb) {
             var inp = getInp();
             if (!inp) { cb(false); return; }
-            /* 这一填是临时借用的，不是既有的筛选状态，别让筛选记忆把它记下来。
+            /* 该值为临时借用，不是既有筛选状态，筛选记忆不记录它。
                恢复记录要等过页面自己的 320ms 防抖，否则还是会漏一笔进去 */
             fmPause();
             fmResumeSoon(700);
@@ -611,7 +611,7 @@
                     /* 真题的答案是藏在单卷视图里的，列表本身不是内容。
                        这里自动把命中那条点下去，走答案册自己的点击流程：记位置、pushState、
                        渲染该卷、定位到题号。落地就是题目本身，不用再点第二次。
-                       揭开等单卷渲染出来再走，别让人看到列表被换掉那一下。 */
+                       展开等单卷渲染完成后再执行，避免列表切换时闪烁。 */
                     /* 命中数在切回列表的这一瞬最容易拿：.sr-item 有几条就是几题，
                        并进返回条的关键词那里，答案册那条信息条就可以整条收掉 */
                     var hitN = document.querySelectorAll('.sr-item').length;
@@ -637,7 +637,7 @@
                 if (window.requestAnimationFrame) requestAnimationFrame(function () {
                     el.scrollIntoView({ block: 'start', behavior: 'auto' });
                 });
-                /* 顶部浮着返回条，往下让一点，别把卡片头顶压在条下面 */
+                /* 顶部有浮动返回条，向下偏移，避免卡片顶部被遮挡 */
                 setTimeout(function () { window.scrollBy(0, -72); }, 40);
                 el.classList.remove('sj-flash');
                 void el.offsetWidth;

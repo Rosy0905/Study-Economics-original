@@ -222,7 +222,7 @@ body.st-on .tb-row2 { display: flex; }
 .search-reset.show { display: inline-flex; }
 
 /* 收藏：与搜索框同一个壳子——同高、同圆角、同底同边、同字号字重，
-   并排放着像一对；只有选中的时候整枚转金，一眼看出这个筛开着 */
+   并排时成对；仅选中时整枚转金，标明该筛选项已开启 */
 .fav-only {
   display: inline-flex;
   align-items: center;
@@ -387,7 +387,7 @@ body.st-on .tb-row2 { display: flex; }
   min-width: 0;
 }
 
-/* 卷首的录入进度条：还有题没录入时提示一句，别让人以为页面漏了内容 */
+/* 卷首录入进度条：仍有题未录入时给出提示，避免被误认为内容缺失 */
 .rec-bar {
   background: var(--ab-rec-bg);
   border: 1px solid var(--ab-rec-border);
@@ -589,7 +589,7 @@ body.st-on .tb-row2 { display: flex; }
   margin-bottom: 9px;
 }
 
-/* 未录入的题：整块参考答案区浅化，与已有答案的条目一眼分得开 */
+/* 未录入的题：整块参考答案区浅化，与已有答案的条目可区分 */
 .ans.ans-empty {
   background: var(--ab-ans-empty-bg);
   border-color: var(--ab-ans-empty-border);
@@ -826,7 +826,7 @@ body.st-on .tb-row2 { display: flex; }
 
 .sr-item:hover { background: var(--ab-sr-hover); }
 
-/* 从某题回到结果列表时，刚点过的那条转暖并描一圈，一眼认出自己点的哪道 */
+/* 从某题回到结果列表时，刚点过的那条转暖并描边，标示点击来源 */
 .sr-item.sr-hit {
   background: var(--ab-sr-hit-bg);
   outline: 2px solid var(--ab-sr-hit-line);
@@ -1068,7 +1068,7 @@ body.st-on .tb-row2 { display: flex; }
 #navPanel.np-tight .np-card { padding: 8px 8px 7px 8px; border-radius: 12px; }
 
 /* 一列档：题型标签与卷名缩到 10px 才排得下；学科名在 58px 内宽会断成
-   「应用／经济学」，这一档干脆不写——卷名和题号已经够认卷了 */
+   「应用／经济学」，这一档不写，卷名与题号已足以辨认 */
 #navPanel.np-c1 .np-type { font-size: 10px; letter-spacing: 0; }
 #navPanel.np-c1 .np-title { font-size: 10px; }
 #navPanel.np-c1 .np-subj { display: none; }

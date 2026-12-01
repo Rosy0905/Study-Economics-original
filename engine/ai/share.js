@@ -59,8 +59,8 @@
       var m = /(?:^|[#&])conv=([^&]+)/.exec(global.location.hash || '');
       if (!m) return { history: null, shared: false, broken: false };
 
-      /* 接收端也要看守一次：发送端超过 shareLinkMax 就不生成链接了，
-         真收到更长的，只可能是在转发时被拼接、被截断后又补了字符，或者根本不是我们的链接 */
+      /* 接收端同样按 shareLinkMax 校验：发送端不会生成超限链接，
+         超限只可能来自转发时的拼接、截断后补字符，或非本站链接 */
       var raw = '';
       try { raw = decodeURIComponent(m[1]); } catch (e) { raw = ''; }
       var limit = (L && L.shareLinkMax) || 16000;
@@ -377,7 +377,8 @@
                 ? KB.CloudShare.deleteShortShare(item.code, item.key) : Promise.resolve(false))
               : Promise.resolve(true);
             del.then(function (cloudOk) {
-              if (isCloud && !cloudOk) {
+              /* false=请求失败保留本机记录；'missing'=云端本无此行，照样清掉本机记录 */
+              if (isCloud && cloudOk === false) {
                 util.toast('云端删除失败，请稍后重试');
                 return;
               }
@@ -391,16 +392,20 @@
                 if (fresh[li]) { fresh.splice(li, 1); saveShares(fresh); }
               }
               renderShareList(box);
-              util.toast(isCloud ? '已删除（含云端内容）' : '已从本机记录移除');
+              util.toast(isCloud ? (cloudOk === 'missing' ? '云端已无这条记录，已从列表移除' : '已删除（含云端内容）') : '已从本机记录移除');
             });
           });
         }
       };
     }
 
-    /* 打开即渲染本机记录，云端清单异步拉回后合并重绘 */
+    /* 打开即渲染本机记录；先凭管理密钥把云端行认领到当前码上，再拉清单合并重绘 */
     function refreshShareList(box) {
       renderShareList(box);
+      if (KB.CloudShare && KB.CloudShare.available && KB.CloudShare.claimShares) {
+        var claims = localShares().filter(function (it) { return it.code && it.key; });
+        KB.CloudShare.claimShares(claims).catch(function () {});
+      }
       if (KB.CloudShare && KB.CloudShare.available && KB.CloudShare.listShares) {
         KB.CloudShare.listShares().then(function (res) {
           if (res && res.ok) {

@@ -133,7 +133,7 @@
     }
 
     /* 视口内可见面积最大的那题算「正在读」；一屏里谁都不到 1/5 高就维持原判，
-       免得两题交界处来回跳。 */
+       避免两题交界处反复切换。 */
     function spy(forceId) {
       if (panel.hidden) return;
       if (hold) {

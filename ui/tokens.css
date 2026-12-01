@@ -395,7 +395,7 @@
   --edit-line: #6a9e9e;
   --fav-edit-line: #b8912e;
   --fav-edit-mark-fg: #c4b18a;
-  /* 编辑框里的语法标记：成对星号染淡，让人一眼看出哪段会加粗 */
+  /* 编辑框语法标记：成对星号淡化，标示将加粗的段落 */
   --edit-mark-fg: #a8bdb0;
   --edit-cancel-fg: #8a4a4a;
   --edit-cancel-hover-bg: #f0e0e0;

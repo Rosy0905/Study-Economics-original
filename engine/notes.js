@@ -117,7 +117,7 @@
     editor.setAttribute('contenteditable', 'false');
     editor.blur();
     syncEmpty(editor);
-    /* 存上了就保持展开让你看一眼；没存东西不动面板 —— 空手点保存不该把开着的作答区合上 */
+    /* 有内容时保持展开；未写入内容时不动面板，空保存不收起作答区 */
     if (has) card.querySelector('.card-note-area').classList.add('open');
   }
 

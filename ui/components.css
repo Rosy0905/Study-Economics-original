@@ -43,7 +43,7 @@
 
 /* 行首是全角标点（（1）、①、【…）时，它自带的左留白会让这一行看着比正文往里缩。
    这里把首行缩进减掉那一段，左边缘就跟正文的汉字对齐了。
-   数值来自像素实测：括号字形在字框里向右偏 9.7px，减 0.63em 刚好抵掉。
+   括号字形在字框内右偏 9.7px，首行缩进减 0.63em 即可抵掉。
    只动首行缩进，整行的右边界、行距、字重都不变。 */
 .answer-inner p.hang {
   text-indent: calc(var(--answer-indent) - 0.63em);
@@ -892,7 +892,7 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
   opacity: .45;
   background: var(--export-opt-bg-off);
 }
-/* 没数据的选项连「必导」徽标一起藏，免得空勾还挂着必导字样 */
+/* 无数据的选项连「必导」徽标一并隐藏，避免空选仍带必导标记 */
 .exp-opt.disabled .exp-badge {
   display: none;
 }
@@ -1056,6 +1056,53 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
   background: var(--cloud-act-down-bg);
   border-color: var(--cloud-act-down-line);
   color: var(--cloud-act-down-ink);
+}
+
+/* 同步码行：输入框 + 显隐切换 + 应用 */
+.cloud-code-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+  align-items: stretch;
+}
+.cloud-code-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--cloud-snap-line);
+  border-radius: 10px;
+  background: var(--cloud-snap-bg);
+  color: var(--cloud-meta-ink);
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+.cloud-code-row input:focus { outline: none; border-color: var(--cloud-act-up-line); }
+.cloud-code-eye,
+.cloud-code-apply {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  border: 1px solid var(--cloud-snap-line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--cloud-meta-ink);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .16s, color .16s;
+}
+.cloud-code-eye:hover,
+.cloud-code-apply:hover { border-color: var(--cloud-act-up-line); color: var(--cloud-act-up-ink); }
+.cloud-code-apply:disabled { opacity: .45; cursor: default; }
+.cloud-code-apply:disabled:hover { border-color: var(--cloud-snap-line); color: var(--cloud-meta-ink); }
+.cloud-code-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--cloud-meta-ink);
 }
 
 .cloud-snap-head {
@@ -1343,3 +1390,4 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+.cloud-code-hint.err { color: #b4543c; }

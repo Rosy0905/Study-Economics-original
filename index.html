@@ -11,10 +11,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#E0D1EF">
 <title>南开经济学 · 知识库</title>
-<link rel="stylesheet" href="ui/tokens.css?v=20261201q">
-<link rel="stylesheet" href="theme/tokens.css?v=20261113a">
-<link rel="stylesheet" href="ui/components.css?v=20261201o">
-<link rel="stylesheet" href="ui/home.css?v=20261201p">
+<link rel="stylesheet" href="ui/tokens.css?v=20261201ac">
+<link rel="stylesheet" href="theme/tokens.css?v=20261201ac">
+<link rel="stylesheet" href="ui/components.css?v=20261201ac">
+<link rel="stylesheet" href="ui/home.css?v=20261201ac">
 </head>
 <body class="page-home">
 <div class="home-wrap">
@@ -190,6 +190,12 @@
         <span class="sub">点下面任意一份快照</span>
       </button>
     </div>
+    <div class="cloud-code-row">
+      <input type="password" id="cloudCodeInput" maxlength="64" autocomplete="off" spellcheck="false" />
+      <button class="cloud-code-eye" id="cloudCodeEye" type="button" aria-label="显示或隐藏同步码"><svg viewBox="0 0 20 14" width="18" height="13" aria-hidden="true"><path d="M1.5 7C3.6 3.4 6.6 1.5 10 1.5s6.4 1.9 8.5 5.5C16.4 10.6 13.4 12.5 10 12.5S3.6 10.6 1.5 7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="10" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
+      <button class="cloud-code-apply" id="cloudCodeApply" type="button">应用</button>
+    </div>
+    <p class="cloud-code-hint">同步码即身份：持同码的设备共用快照与分享清单，换设备填同一码即可</p>
     <div class="cloud-snap-head">
       <span>云端快照（自动保留最近 5 份）</span>
       <span class="cloud-snap-meta" id="cloudSnapMeta"></span>
@@ -252,22 +258,22 @@
   </div>
 </div>
 
-<script src="palette.config.js?v=20261113a" defer></script>
-<script src="project.config.js?v=20261113a" defer></script>
-<script src="engine/render/common.js?v=20261113a" defer></script>
-<script src="engine/ui.js?v=20261113a" defer></script>
-<script src="engine/store.js?v=20261113a" defer></script>
-<script src="engine/blobstore.js?v=20261113a" defer></script>
-<script src="engine/tts.js?v=20261117a" defer></script>
-<script src="engine/clear/core.js?v=20261201n" defer></script>
-<script src="engine/clear/petal.js?v=20261113a" defer></script>
-<script src="engine/sync/wechat.js?v=20261113a" defer></script>
-<script src="engine/sync/core.js?v=20261201p" defer></script>
-<script src="ai.config.js?v=20261201n" defer></script>
-<script src="engine/cloud/index.global.js?v=20261130a" defer></script>
-<script src="engine/cloud/cloud.js?v=20261201q" defer></script>
-<script src="engine/cloud/backup-ui.js?v=20261201p" defer></script>
-<script src="engine/home.js?v=20261201p" defer></script>
+<script src="palette.config.js?v=20261201ac" defer></script>
+<script src="project.config.js?v=20261201ac" defer></script>
+<script src="engine/render/common.js?v=20261201ac" defer></script>
+<script src="engine/ui.js?v=20261201ac" defer></script>
+<script src="engine/store.js?v=20261201ac" defer></script>
+<script src="engine/blobstore.js?v=20261201ac" defer></script>
+<script src="engine/tts.js?v=20261201ac" defer></script>
+<script src="engine/clear/core.js?v=20261201ac" defer></script>
+<script src="engine/clear/petal.js?v=20261201ac" defer></script>
+<script src="engine/sync/wechat.js?v=20261201ac" defer></script>
+<script src="engine/sync/core.js?v=20261201ac" defer></script>
+<script src="ai.config.js?v=20261201ac" defer></script>
+<script src="engine/cloud/index.global.js?v=20261201ac" defer></script>
+<script src="engine/cloud/cloud.js?v=20261201ac" defer></script>
+<script src="engine/cloud/backup-ui.js?v=20261201ac" defer></script>
+<script src="engine/home.js?v=20261201ac" defer></script>
 <script>
 /* 离线与复访缓存：注册失败不影响页面本身 */
 if ('serviceWorker' in navigator) {

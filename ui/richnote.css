@@ -1,5 +1,5 @@
 /* 富文本笔记（engine/richnote.js）的样式表。
-   加载顺序：index.html 里必须放在 page.css 之后 —— 层叠优先级与旧的运行时注入一致。
+   加载顺序：index.html 里必须放在 page.css 之后，覆盖页面基础样式。
    选择器全部带 rte- 前缀或落在 .note-editor / .rte-* 内，不与页面样式撞车。
    颜色尽量引用 ui/tokens.css 的变量，换色只动 tokens.css；
    中性色（纯黑正文、白色浮层、黑色阴影）保留字面值。 */
@@ -14,7 +14,7 @@ button,input,select,textarea,label,a,.rte-bar,.rte-imgctl,.imgctl,.rte-viewer-ba
     /* 所有按钮统一 28px 高、flex 垂直居中，排两行也上下对齐 */
 .rte-bar button{background:var(--rte-btn);border:none;padding:0 12px;border-radius:30px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;cursor:pointer;color:var(--rte-btn-ink);font-weight:500;font-family:inherit;transition:background .18s ease,box-shadow .18s ease,transform .12s ease;line-height:1;
     /* 触摸设备配套：关双击缩放等待（touch-action:manipulation）、
-           文字不可选（免得误触发长按选词）、去焦点框 */
+           文字不可选（避免长按误选词）、移除焦点框 */
 -webkit-tap-highlight-color:transparent;touch-action:manipulation;-webkit-user-select:none;user-select:none;outline:none;-webkit-appearance:none;}
     /* 观感：浅绿底 + 悬停阴影，不做渐变和高光 */
 @media (hover:hover) and (pointer:fine){.rte-bar button:hover{background:var(--rte-btn-hover);box-shadow:0 5px 13px var(--rte-bar-shadow),0 1px 3px var(--rte-bar-shadow-soft);transform:translateY(-1px);}

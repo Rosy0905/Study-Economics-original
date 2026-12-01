@@ -384,7 +384,7 @@ body[data-preset='tinted'] .card-item.favorited .answer-inner p.fm {
   white-space: nowrap;
 }
 
-/* 头部第二个及以后的徽标按字段给色：套卷蓝、题型沙，一眼分得清是哪一层。
+/* 头部第二个及以后的徽标按字段给色：套卷蓝、题型沙，可区分所属层级。
    第一枚永远是主色，跟普通子页的章节徽标同一档。
    副徽标比主徽标左右各窄一档，一行里主次分明。 */
 .tag-blue {
@@ -418,7 +418,7 @@ body[data-answer-mode='book'] .card-item.variant-note .card-question {
 }
 
 /* 说明卡两枚徽标的常色：第一枚浅蓝、第二枚沙色。收藏态另有一套暖色，
-   所以常色规则把收藏卡排除在外，免得跟收藏态抢优先级。 */
+   常色规则排除收藏卡，避免与收藏态优先级冲突。 */
 .card-item.variant-note:not(.favorited) .card-header .label .tag:not(.tag-blue):not(.tag-sand) {
   background: var(--note-tag-bg);
   color: var(--note-tag-fg);

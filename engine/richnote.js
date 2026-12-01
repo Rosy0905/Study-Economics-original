@@ -46,8 +46,8 @@
     })();
 
     /* ======================= B. 样式 =========================================
-       样式全部抽到 ui/richnote.css（index.html 在 page.css 之后引入，
-       层叠顺序与旧的运行时注入一致）。选择器带 rte- 前缀避免撞车，
+       样式全部在 ui/richnote.css（index.html 中紧跟 page.css 引入，
+       覆盖顺序在页面基础样式之后）。选择器带 rte- 前缀避免撞车，
        颜色引用 tokens.css 的变量。 */
 
     /* ======================= C. 公式渲染 ================================== */
@@ -308,7 +308,7 @@
     var pressUntil = 0;     /* 按工具栏按钮的选区抖动窗口 */
     var lastEdAct = 0;      /* 最近一次真的在笔记框里动过（点/敲/摸/粘贴） */
 
-    /* 记下的位置如果已经不在文档里（内容被整体换过），就别再用它 */
+    /* 记录的位置若已不在文档中（内容被整体替换），不再使用 */
     function pruneSaved() {
         if (C.rangeIsStale(savedRange)) savedRange = null;
     }
@@ -450,9 +450,9 @@
     function ensureEditable(editor) {
         pruneSaved();
         editor.setAttribute('contenteditable', 'true');
-        /* 已经聚焦就别再 focus —— 多余的 focus 会把刚选中的文本弄丢。
-           真要 focus 时带 preventScroll —— 手机上 focus 会顶起键盘并滚动页面，
-           滚一下就可能把手指底下的按钮挪走，表现就是「点了没反应 / 点不动」。 */
+        /* 已聚焦时不再调用 focus，多余的 focus 会丢失刚选中的文本。
+           需要 focus 时带 preventScroll：手机上 focus 会顶起键盘并滚动页面，
+           页面滚动会使按钮移出触点，表现为点击无响应。 */
         if (document.activeElement !== editor) {
             try { editor.focus({ preventScroll: true }); }
             catch (e) { try { editor.focus(); } catch (e2) {} }
@@ -589,7 +589,7 @@
             onApplied: function (ed) { if (KB.Notes && KB.Notes.saveNow) KB.Notes.saveNow(ed); }
         });
 
-        /* 按钮按下时别让编辑框失焦（否则原页面会把 contenteditable 关掉） */
+        /* 按钮按下时保持编辑框焦点（否则页面会关闭 contenteditable） */
         bar.addEventListener('mousedown', function (e) {
             if (!e.target.closest || !e.target.closest('button')) return;
             e.preventDefault();
@@ -1234,13 +1234,13 @@
     }
 
     /* ============ 笔记编辑态显示 LaTeX 原文 ======================
-       笔记框一个框两用（编辑态 + 查看态）。进编辑态若不还原，看到的是
-       KaTeX 拼出来的一堆 span，想改公式根本无从下手。现在：
-         · 进编辑态 → 把已渲染的公式还原成 $...$ 源码，直接改；
-         · 退出编辑（失焦 / 保存后）→ 再渲染回公式。
-       · 光标尽量落在你点的地方：点普通文字原地不动，点公式则落到该公式源码末尾。
-       · 已经还原过（没有 .katex-host）直接跳过，不会反复折腾。
-       · 没留源码的老公式（无 data-tex）不动，免得丢内容。 */
+       笔记框兼作编辑态与查看态。查看态显示 KaTeX 渲染结果，编辑态须显示
+       可改写的源码，否则光标只落在公式的 span 结构里，无法编辑。行为：
+         · 进编辑态 → 已渲染公式还原为 $...$ 源码；
+         · 退出编辑（失焦 / 保存后）→ 重新渲染；
+         · 光标落在点击位置：普通文字原地，公式落到源码末尾；
+         · 无 .katex-host 时跳过，不重复还原；
+         · 无 data-tex 的公式不回填，避免内容丢失。 */
     function hookEditSource() {
         var pendingRange = null;   /* 这一次点击落在哪，进编辑态后用来摆光标 */
 

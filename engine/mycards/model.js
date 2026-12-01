@@ -270,7 +270,7 @@
         KB.Store.remove('cards', 'filters');
         orderState = { mode: 'auto', seq: {} };
         KB.Store.remove('cards', 'order');
-        /* 旧键也一并清掉，免得下次又被迁移回来 */
+        /* 旧键一并清除，避免再次被迁移回来 */
         [LEGACY_CARDS, LEGACY_CHAPTERS, LEGACY_CHAPTERS_V1].forEach(function (k) {
             try { global.localStorage.removeItem(k); } catch (err) {}
         });

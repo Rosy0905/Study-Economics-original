@@ -25,7 +25,7 @@
     var atHead = /^\*\*/.test(line);
 
     /* 行首星号还没配成对（正在敲）：先当标记显示，一样不占位，
-       免得打字打到一半整行往右窜一下 */
+       避免输入过程中整行右移 */
     if (atHead && !/^\*\*[^*\n]+\*\*/.test(line)) {
       return '<span class="md-mark lead">**</span>' + KB.escape(line.slice(2));
     }

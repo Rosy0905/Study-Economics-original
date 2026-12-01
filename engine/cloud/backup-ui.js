@@ -22,6 +22,15 @@
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
+  /* 同步码行的事件委托在面板挂载前就绑定，用不到面板里的 toast 闭包，
+     这里单独给一个全站轻提示的入口 */
+  function say(text) {
+    if (KB.UI && KB.UI.toast) KB.UI.toast(text);
+  }
+
+  /* 面板挂载后把快照列表刷新函数挂到这里，同步码行的事件委托据此刷新 */
+  var panelRefresh = null;
+
   /* ISO 时间 → 「MM-DD HH:MM」本地展示 */
   function fmtTime(iso) {
     var d = new Date(iso);
@@ -29,6 +38,52 @@
     return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' +
       pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
+
+  /* 同步码行：事件委托绑定，脚本加载即生效，不依赖面板挂载时序 */
+  var EYE_OPEN = "<svg viewBox='0 0 20 14' width='18' height='13' aria-hidden='true'><path d='M1.5 7C3.6 3.4 6.6 1.5 10 1.5s6.4 1.9 8.5 5.5C16.4 10.6 13.4 12.5 10 12.5S3.6 10.6 1.5 7z' fill='none' stroke='currentColor' stroke-width='1.3' stroke-linejoin='round'/><circle cx='10' cy='7' r='2.6' fill='none' stroke='currentColor' stroke-width='1.3'/></svg>";
+  var EYE_OFF = "<svg viewBox='0 0 20 14' width='18' height='13' aria-hidden='true'><path d='M1.5 7C3.6 3.4 6.6 1.5 10 1.5s6.4 1.9 8.5 5.5C16.4 10.6 13.4 12.5 10 12.5S3.6 10.6 1.5 7z' fill='none' stroke='currentColor' stroke-width='1.3' stroke-linejoin='round'/><circle cx='10' cy='7' r='2.6' fill='none' stroke='currentColor' stroke-width='1.3'/><path d='M3.5 12L16.5 2' stroke='currentColor' stroke-width='1.3' stroke-linecap='round'/></svg>";
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var eye = t.closest('#cloudCodeEye');
+    if (eye) {
+      var inp = document.getElementById('cloudCodeInput');
+      if (!inp) return;
+      var hidden = inp.type === 'password';
+      inp.type = hidden ? 'text' : 'password';
+      eye.innerHTML = hidden ? EYE_OFF : EYE_OPEN;
+      return;
+    }
+    var apply = t.closest('#cloudCodeApply');
+    if (!apply) return;
+    if (!KB.CloudBackup || !KB.CloudBackup.available) { say('云端组件未就绪，请刷新页面后重试'); return; }
+    var input = document.getElementById('cloudCodeInput');
+    if (!input) return;
+    var next = String(input.value || '').replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9]{8,64}$/.test(next)) { say('同步码需 8-64 位字母或数字'); return; }
+    var prev = KB.CloudBackup.ownerCode();
+    if (next === prev) { say('这个码已经在用了'); return; }
+    apply.disabled = true;
+    var job;
+    try { job = KB.CloudBackup.setOwnerCode(next); }
+    catch (err) {
+      apply.disabled = false;
+      say('应用失败：' + ((err && err.message) || '请稍后重试'));
+      return;
+    }
+    Promise.resolve(job).then(function (r) {
+      apply.disabled = false;
+      if (!r || !r.ok) { say('应用失败：' + ((r && r.error) || '请稍后重试')); return; }
+      say('同步码已应用');
+      input.type = 'password';
+      var eyeEl = document.getElementById('cloudCodeEye');
+      if (eyeEl) eyeEl.innerHTML = EYE_OPEN;
+      if (panelRefresh) panelRefresh();
+    }, function (err) {
+      apply.disabled = false;
+      say('应用失败：' + ((err && err.message) || '请稍后重试'));
+    });
+  });
 
   KB.CloudUI = {
     mount: function (opt) {
@@ -57,6 +112,9 @@
       var optImages = document.getElementById('cOptImages');
       var optConfig = document.getElementById('cOptConfig');
       var optHistory = document.getElementById('cOptHistory');
+      var codeInput = document.getElementById('cloudCodeInput');
+      var codeEye = document.getElementById('cloudCodeEye');
+      var codeApply = document.getElementById('cloudCodeApply');
 
       if (!overlay || !snapList || !upOverlay) return null;
 
@@ -64,11 +122,17 @@
       var uploading = false;
       var restoring = false;
 
+
+      function fillCode() {
+        if (codeInput && KB.CloudBackup) codeInput.value = KB.CloudBackup.ownerCode();
+      }
+
       function show(el) { el.classList.add('show'); }
       function hide(el) { el.classList.remove('show'); }
 
       function open() {
         show(overlay);
+        fillCode();
         refreshList();
       }
       function close() {
@@ -111,6 +175,8 @@
           renderList(res.data || []);
         });
       }
+
+      panelRefresh = refreshList;
 
       /* 点快照 = 恢复：拉全文 → 走导入确认（模块明细在确认层里列清） */
       snapList.addEventListener('click', function (e) {
@@ -160,7 +226,7 @@
 
       /* ---------------- 上传弹窗 ---------------- */
 
-      /* 无数据的分类整条禁用并取消勾选，免得勾了个空 */
+      /* 无数据的分类整条禁用并取消勾选，避免空选 */
       function setOptEnabled(label, cb, has) {
         if (!cb) return;
         var none = !has;
@@ -221,21 +287,27 @@
           if (uploading) return;
           uploading = true;
           upOk.textContent = '上传中…';
-          sync.cloud.build(uploadOpts()).then(function (payload) {
+          function reset() { uploading = false; upOk.textContent = '上传到云端'; }
+          var built;
+          try { built = sync.cloud.build(uploadOpts()); }
+          catch (err) {
+            reset();
+            toast('上传失败：' + String((err && err.message) || err));
+            return;
+          }
+          Promise.resolve(built).then(function (payload) {
             return KB.CloudBackup.uploadSnapshot({
               payload: JSON.stringify(payload),
               summary: payload.note || ''
             }).then(function (res) {
-              uploading = false;
-              upOk.textContent = '上传到云端';
+              reset();
               if (!res.ok) { toast(res.error || '上传失败'); return; }
               hide(upOverlay);
               toast('已备份到云端：' + (payload.note || ''));
               refreshList();
             });
           }).catch(function (err) {
-            uploading = false;
-            upOk.textContent = '上传到云端';
+            reset();
             toast('上传失败：' + String((err && err.message) || err));
           });
         });

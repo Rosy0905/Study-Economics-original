@@ -95,7 +95,7 @@
     lines.forEach(function (raw) {
       var t = raw.replace(/\s+$/, '');
 
-      /* 表格块：块内空行没有意义，直接跳过，免得被 gap 逻辑打断 */
+      /* 表格块：块内空行无意义，直接跳过，避免被 gap 逻辑打断 */
       if (tbl) {
         if (RE_TBL_CLOSE.test(t.trim())) {
           out += tableHtml(tbl);

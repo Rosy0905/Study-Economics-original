@@ -130,8 +130,8 @@
           return false;
         }
 
-        /* 删之前先记下这批键引用到的图。内容类正文在库里，
-           引用要同时看镜像与 localStorage，只看一处会漏。 */
+        /* 先记录这批键引用到的图，再执行删除。内容类正文在库里，
+           引用需同时查镜像与 localStorage，只看一处会漏。 */
         var refs = {};
         try {
           var snapshot = (KB.Store && KB.Store.dump) ? (KB.Store.dump() || {}) : {};

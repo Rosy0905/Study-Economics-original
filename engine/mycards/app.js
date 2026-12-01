@@ -1318,7 +1318,7 @@
             setEditorChapter(def);
         }
 
-        /* 每次打开回到默认两行 / 160px，别把上次拖出来的高度带过来 */
+        /* 每次打开回到默认两行 / 160px，不沿用上次拖动后的高度 */
         questionInput.style.height = '';
         answerEditor.style.height = '';
         KB.ImageStore.hydrate(answerEditor, 'img');
@@ -1458,7 +1458,7 @@
     var toolbarPressUntil = 0;      /* 按工具栏按钮的抖动窗口 */
     var lastEdInteraction = 0;      /* 最近一次真的在编辑框里动过 */
 
-    /* 记下的那个位置如果已经不在文档里了（内容被整体换过），就别再用它 */
+    /* 记录的位置若已不在文档中（内容被整体替换），不再使用 */
     function pruneSavedRange() {
         if (C.rangeIsStale(savedRange)) savedRange = null;
     }
@@ -1931,7 +1931,7 @@
         if (!collapsed) {
             try { document.execCommand('removeFormat'); } catch (x) {}
             try { document.execCommand('unlink'); } catch (x) {}
-            /* removeFormat 会留下空壳标签（<b></b>），顺手清掉，免得下次点 B 又整段变粗 */
+            /* removeFormat 会留下空壳标签（<b></b>），此处清掉，避免下次加粗时整段变粗 */
             try {
                 answerEditor.querySelectorAll('b,i,u,strong,em').forEach(function (el) {
                     if (!el.textContent && !el.querySelector('img,br')) el.remove();
@@ -2606,7 +2606,7 @@
        ------------------------------------------------------------
        读的是 AI 答疑助手那份对话历史，与助手同源：26/11/10 起它存在
        IndexedDB 内容层（键 {前缀}:{项目}:ai:history），本页与子页同源即可。
-       按「一问一答」配成一张卡片：题目 = 你的提问，答案 = AI 的回答。
+       按「一问一答」配成一张卡片：题目取用户提问，答案取 AI 回复。
        ============================================================ */
 
     function oneLine(s) {
@@ -2978,7 +2978,7 @@
             }
 
             if (!node) {
-                /* 被当前筛选挡住了：不硬拽滚动条，只报个位置，免得正在做的事被打断 */
+                /* 被当前筛选挡住：不强制滚动，只上报位置，避免打断当前操作 */
                 var c = null;
                 for (var j = 0; j < cards.length; j++) {
                     if (cards[j].id === id) { c = cards[j]; break; }
@@ -3046,7 +3046,7 @@
             updateChapterFilterOptions();
             render();
         },
-        /* 返回 Promise：图片字节一并带上，别再走同步版丢图 */
+        /* 返回 Promise：一并带上图片字节，避免同步版本丢图 */
         exportBackup: function (picked) {
             var list = sortCards((picked || cards).slice());
             return KB.ImageStore.exportRefs(list.map(function (c) { return c.answerHtml || ''; }))

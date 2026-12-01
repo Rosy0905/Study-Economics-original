@@ -277,7 +277,7 @@
       ttsBtn.addEventListener('click', function () {
         var text = full.value.replace(/[\r\n]+/g, ' ');
         if (!text.trim()) return;
-        /* 内容改过了先复位播放器，免得从上次停下的位置接着念 */
+        /* 内容变更后复位播放器，避免从上次停止位置续读 */
         if (lastSpoken !== null && lastSpoken !== full.value) stopIfPlaying();
         lastSpoken = full.value;
         /* 先把最新内容写进存储并同步门把手，保证主按钮读到的是刚写的 */

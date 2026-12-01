@@ -599,7 +599,7 @@
       if (global.requestAnimationFrame) global.requestAnimationFrame(apply);
       global.setTimeout(apply, 120);
 
-      /* 刚点过的那条闪一下，省得在一堆结果里找不到；2.4 秒后自己褪掉 */
+      /* 刚点过的那条短暂高亮，便于在结果中定位；2.4 秒后自动褪去 */
       el.classList.remove('sr-hit');
       void el.offsetWidth;
       el.classList.add('sr-hit');
@@ -670,7 +670,7 @@
 
       var html = '';
 
-      /* 卷内过滤态：一条吸顶提示，顺手能回全站结果 */
+      /* 卷内过滤态：一条吸顶提示，可返回全站结果 */
       if (kw) {
         var all = scan(papers);
         html +=
@@ -679,7 +679,7 @@
           '<a href="#" id="searchBack">← 回到全站搜索结果</a></div>';
       }
 
-      /* 还有题没录入时提示一句，别让人以为页面漏了内容 */
+      /* 仍有题未录入时给出提示，避免被误认为内容缺失 */
       var total = itemCount(paper);
       var filled = filledOf(paper);
       if (filled < total) {
@@ -1055,7 +1055,7 @@
       });
     }
 
-    /* 结果条目点一下就进那一卷并落到题上；卷内提示条点一下回结果列表；
+    /* 点击结果条目进入该卷并定位到题；点击卷内提示条返回结果列表；
        范围说明里那个链接把所有档位放开、重搜一遍 */
     contentEl.addEventListener('click', function (e) {
       if (!e.target.closest) return;

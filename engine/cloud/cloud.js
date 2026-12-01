@@ -34,16 +34,22 @@
     return n;
   }
 
-  /* 本机密钥：删除云端快照的唯一凭据，存 localStorage，换浏览器不带 */
-  var DEVICE_KEY_STORAGE = 'eco_cloud_device_key_v1';
+  /* 归属码：备份与分享清单的唯一身份，存 localStorage；数据库函数强制验码 */
+  var CODE_STORAGE = 'eco_cloud_code_v1';
+  var LEGACY_KEY_STORAGE = 'eco_cloud_device_key_v1';
 
-  function deviceKey() {
+  function ownerCode() {
     try {
-      var k = global.localStorage.getItem(DEVICE_KEY_STORAGE);
-      if (k && /^[A-Za-z0-9]{16,64}$/.test(k)) return k;
-      k = randStr(24);
-      global.localStorage.setItem(DEVICE_KEY_STORAGE, k);
-      return k;
+      var c = global.localStorage.getItem(CODE_STORAGE);
+      if (c && /^[A-Za-z0-9]{8,64}$/.test(c)) return c;
+      var k = global.localStorage.getItem(LEGACY_KEY_STORAGE);
+      if (k && /^[A-Za-z0-9]{8,64}$/.test(k)) {
+        global.localStorage.setItem(CODE_STORAGE, k);
+        return k;
+      }
+      c = randStr(24);
+      global.localStorage.setItem(CODE_STORAGE, c);
+      return c;
     } catch (e) { return randStr(24); }
   }
 
@@ -73,54 +79,13 @@
       } catch (e) { return true; }
     }
 
-    function cleanRow(row) {
-      return {
-        code: validCode(row.code) ? row.code : '',
-        payload: String(row.payload || ''),
-        title: String(row.title || '').slice(0, 120),
-        msg_count: Math.max(0, Math.min(9999, +row.msg_count || 0)),
-        manage_key: /^[A-Za-z0-9]{16,64}$/.test(String(row.manage_key || '')) ? row.manage_key : ''
-      };
-    }
-
-    function insertRow(row) {
-      return cloud.database.from(cfg.table).insert(row);
-    }
-
-    /* 非镜像域名：弹镜像中转页代写，拿到结果后中转页自关 */
-    function relayWrite(row) {
-      return new Promise(function (resolve) {
-        var relayUrl = cfg.shareOrigin + '/' + cfg.relayPage + '?' + cfg.shareCodeParam;
-        /* 每次开新名字的窗口：固定名字会复用上次遗留的旧页面，旧协议听不懂新消息就一直沉默 */
-        var winName = 'eco_cloud_relay_' + Date.now().toString(36);
-        var win = null;
-        try { win = global.open(relayUrl, winName, 'width=420,height=320'); } catch (e) {}
-        if (!win) { resolve({ ok: false, error: '弹窗被浏览器拦截，请允许弹窗后重试' }); return; }
-        var done = false;
-        var timer = global.setTimeout(function () {
-          if (done) return;
-          done = true;
-          global.removeEventListener('message', onMsg);
-          try { win.close(); } catch (e) {}
-          resolve({ ok: false, error: '云端写入超时，请检查网络后重试' });
-        }, cfg.writeTimeout || 60000);
-        function onMsg(e) {
-          var d = e.data;
-          if (!d || typeof d !== 'object') return;
-          if (d.type === 'eco-cloud-ready') {
-            try { win.postMessage({ type: 'eco-cloud-write', row: row }, '*'); } catch (e2) {}
-            return;
-          }
-          if (d.type !== 'eco-cloud-result') return;
-          done = true;
-          global.clearTimeout(timer);
-          global.removeEventListener('message', onMsg);
-          try { win.close(); } catch (e2) {}
-          if (d.ok && validCode(d.code)) resolve({ ok: true, code: d.code, key: d.key });
-          else resolve({ ok: false, error: String(d.error || '云端写入失败') });
-        }
-        global.addEventListener('message', onMsg);
-      });
+    /* 换归属码：只改本机存储的码。云端按码分账，旧码下的数据留在旧码，不做迁移 */
+    function setOwnerCode(code) {
+      if (!/^[A-Za-z0-9]{8,64}$/.test(String(code || ''))) return Promise.resolve({ ok: false, error: '码格式无效' });
+      try {
+        global.localStorage.setItem(CODE_STORAGE, code);
+        return Promise.resolve({ ok: true });
+      } catch (e) { return Promise.resolve({ ok: false, error: '存储不可用' }); }
     }
 
     /* 通用云端操作中转：备份的写入/查询/删除也走同一张中转页。
@@ -150,7 +115,7 @@
             try { win.postMessage({ type: 'eco-cloud-op', opId: opId, op: op }, '*'); } catch (e2) {}
             return;
           }
-          /* 中转页组件加载失败时走旧协议报错，这里接住立刻收尾，不挂到超时 */
+          /* 中转页组件加载失败时回一条 eco-cloud-result 报错，这里接住立刻收尾，不挂到超时 */
           if (d.type === 'eco-cloud-result' && d.ok === false) {
             done = true;
             global.clearTimeout(timer);
@@ -178,83 +143,114 @@
       if (payload.length > (cfg.maxPayloadChars || 12000000)) {
         return Promise.resolve({ ok: false, error: '内容过大，请减少勾选的图片或消息' });
       }
-      var row = {
-        code: randStr(10),
-        payload: payload,
-        title: String(opts && opts.title || '').slice(0, 120),
-        msg_count: (opts && opts.msgCount) || 0,
-        manage_key: randStr(24),
-        device_key: deviceKey()
+      var sc = randStr(10);
+      var mk = randStr(24);
+      var oc = ownerCode();
+      var args = {
+        p_code: sc,
+        p_payload: payload,
+        p_title: String(opts && opts.title || '').slice(0, 120),
+        p_msg_count: (opts && opts.msgCount) || 0,
+        p_key: mk,
+        p_owner: oc
       };
       if (!useRelay()) {
-        return insertRow(row).then(function (r) {
+        return cloud.database.rpc('share_create', args).then(function (r) {
           if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
-          return { ok: true, code: row.code, key: row.manage_key };
+          return { ok: true, code: sc, key: mk };
         }).catch(function (e) {
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayWrite(row);
+      return relayOp({ kind: 'createShare', args: args }).then(function (res) {
+        if (!res.ok) return { ok: false, error: res.error || '云端操作失败' };
+        return { ok: true, code: sc, key: mk };
+      });
     }
 
     function fetchShortShare(code) {
       if (!cloud) return Promise.resolve({ error: '云端组件未加载' });
       if (!validCode(code)) return Promise.resolve({ error: '链接无效' });
+      var args = { p_code: code };
       if (useRelay()) {
-        return relayOp({ kind: 'fetchShare', code: code }).then(function (res) {
+        return relayOp({ kind: 'fetchShare', args: args }).then(function (res) {
           if (!res.ok) return { error: res.error };
           return { data: res.data };
         });
       }
-      return cloud.database.from(cfg.table)
-        .select('payload,title,msg_count,created_at')
-        .eq('code', code)
-        .maybeSingle();
+      return cloud.database.rpc('share_fetch', args);
     }
 
     function deleteShortShare(code, key) {
       if (!cloud) return Promise.resolve(false);
       if (!validCode(code)) return Promise.resolve(false);
-      /* 删除已不做密钥校验（与快照同策略，任意设备可删），密钥仅作协议占位 */
-      var k = /^[A-Za-z0-9]{16,64}$/.test(String(key || '')) ? key : deviceKey();
+      var args = {
+        p_code: code,
+        p_key: /^[A-Za-z0-9]{8,64}$/.test(String(key || '')) ? key : '',
+        p_owner: ownerCode()
+      };
       if (!useRelay()) {
-        return cloud.database.rpc('delete_share', { p_code: code, p_key: k })
-          .then(function (r) { return !!(r && r.data === true); })
+        return cloud.database.rpc('delete_share', args)
+          .then(function (r) { return (r && r.data === true) ? true : 'missing'; })
           .catch(function () { return false; });
       }
-      return relayOp({ kind: 'deleteShare', code: code, key: k }).then(function (res) {
-        return !!(res && res.ok);
+      return relayOp({ kind: 'deleteShare', args: args }).then(function (res) {
+        if (!res || !res.ok) return false;
+        return (res.data === true) ? true : 'missing';
       }).catch(function () { return false; });
     }
 
-    /* 改短链标题：云端与所有设备同步生效 */
+    /* 改短链标题：本机记录凭管理密钥、本码设备凭归属码，两者其一即可改 */
     function updateShareTitle(code, title) {
       if (!cloud) return Promise.resolve(false);
       if (!validCode(code)) return Promise.resolve(false);
       var t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
       if (!t) return Promise.resolve(false);
+      var args = { p_code: code, p_title: t, p_key: '', p_owner: ownerCode() };
       if (!useRelay()) {
-        return cloud.database.rpc('update_share_title', { p_code: code, p_title: t })
+        return cloud.database.rpc('update_share_title', args)
           .then(function (r) { return !!(r && r.data === true); })
           .catch(function () { return false; });
       }
-      return relayOp({ kind: 'updateShareTitle', code: code, title: t }).then(function (res) {
+      return relayOp({ kind: 'updateShareTitle', args: args }).then(function (res) {
         return !!(res && res.ok);
       }).catch(function () { return false; });
     }
 
-    /* 云端分享清单：全设备可见，供分享管理面板合并展示 */
+    /* 本码设备的分享清单（凭归属码过滤，其他码的看不见） */
     function listShares() {
       if (!cloud) return Promise.resolve({ ok: false, error: '云端组件未加载' });
+      var args = { p_owner: ownerCode(), p_limit: 60 };
       if (!useRelay()) {
-        return cloud.database.rpc('list_shares', { p_limit: 60 }).then(function (r) {
+        return cloud.database.rpc('list_shares', args).then(function (r) {
           if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
           return { ok: true, data: (r.data || []) };
         }).catch(function (e) {
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayOp({ kind: 'listShares' });
+      return relayOp({ kind: 'listShares', args: args });
+    }
+
+    /* 打开管理面板时认领：本机记录凭管理密钥把云端行挂到当前码上 */
+    function claimShares(claims) {
+      if (!cloud) return Promise.resolve(0);
+      if (!Array.isArray(claims) || !claims.length) return Promise.resolve(0);
+      var args = {
+        p_claims: claims.filter(function (c) {
+          return validCode(c && c.code) && /^[A-Za-z0-9]{8,64}$/.test(String(c && c.key || ''));
+        }).map(function (c) { return { code: c.code, key: c.key }; }),
+        p_owner: ownerCode()
+      };
+      if (!args.p_claims.length) return Promise.resolve(0);
+      if (!useRelay()) {
+        return cloud.database.rpc('claim_shares', args)
+          .then(function (r) { return +((r && r.data) || 0) || 0; })
+          .catch(function () { return 0; });
+      }
+      return relayOp({ kind: 'claimShares', args: args }).then(function (res) {
+        return (res && res.ok) ? (+res.data || 0) : 0;
+      }).catch(function () { return 0; });
     }
 
     function shortUrl(code) {
@@ -262,29 +258,14 @@
     }
 
     /* ---------------- 云端备份快照 ----------------
-       表 cloud_snapshots：payload / summary / byte_size / device_key / created_at。
-       RLS 只放开读和写；删除与修剪走云端函数：delete_snapshot 不分设备，
-       prune_snapshots 全局保留最新数份。快照互不合并：上传=新增一份，恢复=按键覆盖到本机。 */
+       表 cloud_snapshots 直接读写已对匿名收回，全部走强制验码的云端函数：
+       snap_upload / snap_list / snap_fetch / snap_delete / snap_prune。
+       快照互不合并：上传=新增一份，恢复=按键覆盖到本机；每码保留最新 5 份。 */
 
-    var BACKUP_TABLE = cfg.backupTable || 'cloud_snapshots';
     var MAX_SNAPSHOT_BYTES = cfg.maxSnapshotBytes || 33000000;   /* 表 CHECK 上限 35MB，留余量 */
-    var KEEP_SNAPSHOTS = 5;   /* 全局保留份数，所有设备合计 */
+    var KEEP_SNAPSHOTS = 5;   /* 每个归属码保留的份数 */
 
-    function insertSnapshotRow(row) {
-      return cloud.database.from(BACKUP_TABLE).insert(row);
-    }
-
-    function selectSnapshots(cols, limit) {
-      return cloud.database.from(BACKUP_TABLE).select(cols)
-        .order('created_at', { ascending: false })
-        .limit(limit);
-    }
-
-    function rpcDeleteSnapshot(id, key) {
-      return cloud.database.rpc('delete_snapshot', { p_id: id, p_key: key });
-    }
-
-    /* 校验并上传一份快照；成功后修剪全局超出份额的最旧快照（不分设备） */
+    /* 校验并上传一份快照；成功后修剪本码超出份额的最旧快照 */
     function uploadSnapshot(opts) {
       if (!cloud) return Promise.resolve({ ok: false, error: '云端组件未加载' });
       var payload = String(opts && opts.payload || '');
@@ -294,22 +275,17 @@
       if (bytes > MAX_SNAPSHOT_BYTES) {
         return Promise.resolve({ ok: false, error: '备份过大（约 ' + Math.round(bytes / 1048576) + ' MB），云端单份上限 33 MB，请减少勾选的图片或对话历史' });
       }
-      var row = {
-        payload: payload,
-        summary: summary,
-        byte_size: bytes,
-        device_key: deviceKey()
-      };
+      var args = { p_payload: payload, p_summary: summary, p_bytes: bytes, p_code: ownerCode() };
       var task;
       if (!useRelay()) {
-        task = insertSnapshotRow(row).then(function (r) {
+        task = cloud.database.rpc('snap_upload', args).then(function (r) {
           if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
           return { ok: true };
         }).catch(function (e) {
           return { ok: false, error: String((e && e.message) || e) };
         });
       } else {
-        task = relayOp({ kind: 'insertSnapshot', row: row });
+        task = relayOp({ kind: 'uploadSnapshot', args: args });
       }
       return task.then(function (res) {
         if (!res.ok) return res;
@@ -318,72 +294,76 @@
       });
     }
 
-    /* 全局超出保留份数的最旧快照静默清理（云端函数一次删完，不分设备）；
-       失败不打扰（下次上传再试） */
+    /* 本码超出保留份数的最旧快照静默清理；失败不打扰（下次上传再试） */
     function pruneSnapshots() {
+      var args = { p_code: ownerCode(), p_keep: KEEP_SNAPSHOTS };
       if (!useRelay()) {
-        return cloud.database.rpc('prune_snapshots', { p_keep: KEEP_SNAPSHOTS })
-          .catch(function () {});
+        try {
+          return Promise.resolve(cloud.database.rpc('snap_prune', args)).catch(function () {});
+        } catch (e) { return Promise.resolve(null); }
       }
-      return relayOp({ kind: 'pruneSnapshots', keep: KEEP_SNAPSHOTS });
+      return relayOp({ kind: 'pruneSnapshots', args: args }).catch(function () { return null; });
     }
 
     function listSnapshots() {
       if (!cloud) return Promise.resolve({ ok: false, error: '云端组件未加载' });
+      var args = { p_code: ownerCode() };
       if (!useRelay()) {
-        return selectSnapshots('id,summary,byte_size,created_at', 10).then(function (r) {
+        return cloud.database.rpc('snap_list', args).then(function (r) {
           if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
           return { ok: true, data: (r.data || []) };
         }).catch(function (e) {
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayOp({ kind: 'listSnapshots' });
+      return relayOp({ kind: 'listSnapshots', args: args });
     }
 
     function fetchSnapshot(id) {
       if (!cloud) return Promise.resolve({ ok: false, error: '云端组件未加载' });
       var num = Math.floor(+id);
       if (!(num > 0)) return Promise.resolve({ ok: false, error: '快照编号无效' });
+      var args = { p_id: num, p_code: ownerCode() };
       if (!useRelay()) {
-        return cloud.database.from(BACKUP_TABLE)
-          .select('payload,summary,byte_size,created_at')
-          .eq('id', num)
-          .maybeSingle()
-          .then(function (r) {
-            if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
-            if (!r.data) return { ok: false, error: '快照不存在或已被清理' };
-            return { ok: true, data: r.data };
-          }).catch(function (e) {
-            return { ok: false, error: String((e && e.message) || e) };
-          });
+        return cloud.database.rpc('snap_fetch', args).then(function (r) {
+          if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
+          if (!r.data || (Array.isArray(r.data) && !r.data.length)) return { ok: false, error: '快照不存在或已被清理' };
+          var d = Array.isArray(r.data) ? r.data[0] : r.data;
+          return { ok: true, data: d };
+        }).catch(function (e) {
+          return { ok: false, error: String((e && e.message) || e) };
+        });
       }
-      return relayOp({ kind: 'fetchSnapshot', id: num });
+      return relayOp({ kind: 'fetchSnapshot', args: args });
     }
 
     function deleteSnapshot(id) {
       if (!cloud) return Promise.resolve({ ok: false, error: '云端组件未加载' });
       var num = Math.floor(+id);
       if (!(num > 0)) return Promise.resolve({ ok: false, error: '快照编号无效' });
+      var args = { p_id: num, p_code: ownerCode() };
       if (!useRelay()) {
-        return rpcDeleteSnapshot(num, deviceKey()).then(function (r) {
+        return cloud.database.rpc('snap_delete', args).then(function (r) {
           if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
           return { ok: true, deleted: !!(r && r.data === true) };
         }).catch(function (e) {
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayOp({ kind: 'deleteSnapshot', id: num, key: deviceKey() });
+      return relayOp({ kind: 'deleteSnapshot', args: args });
     }
 
     return {
       available: !!cloud,
       onMirror: onMirror,
+      ownerCode: ownerCode,
+      setOwnerCode: setOwnerCode,
       createShortShare: createShortShare,
       fetchShortShare: fetchShortShare,
       deleteShortShare: deleteShortShare,
       updateShareTitle: updateShareTitle,
       listShares: listShares,
+      claimShares: claimShares,
       shortUrl: shortUrl,
       uploadSnapshot: uploadSnapshot,
       listSnapshots: listSnapshots,

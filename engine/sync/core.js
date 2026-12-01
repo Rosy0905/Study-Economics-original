@@ -19,7 +19,7 @@
    blobs 为 null 有两种意思，靠 incomplete 区分：
      incomplete: false → 导出时主动选了纯文字版
      incomplete: true  → 想带图但读不到，当次备份不含图片
-   两种都绝不写空数组冒充「有图」，免得导入端以为图片是空的。
+   两种都不写空数组冒充「有图」，避免导入端误判图片为空。
 
    导入是按键覆盖：备份里有哪个键就覆盖哪个，
    本机有、备份里没有的键不动；键必须落在本项目的 {前缀}:{项目}: 下，
@@ -197,10 +197,10 @@
         return 'study';
       }
 
-      /* 导出前剔除两类「看似有数据、其实没动过」的空壳：
-         - 我的卡片：没有任何卡片内容时，筛选/排序/章节三个壳子无意义，剔除；
-         - AI 配置：未真正接入（base/model/key 全空）时整桶视为未配置，
-           让「AI 配置」分类在没接好 API 时不显示为有数据。 */
+      /* 导出前剔除两类「键存在但无实际内容」的空壳：
+         - 我的卡片：没有卡片内容时，筛选/排序/章节三个壳子无意义，剔除；
+         - AI 配置：未接入（base/model/key 全空）时整桶视为未配置，
+           使「AI 配置」分类在未接好 API 时不显示为有数据。 */
       function pruneShells(data) {
         var out = {};
         Object.keys(data).forEach(function (k) { out[k] = data[k]; });
@@ -277,7 +277,7 @@
         return out;
       }
 
-      /* 本机没有某类数据时整条禁用并取消勾选，免得勾了个空 */
+      /* 本机无某类数据时整条禁用并取消勾选，避免空选 */
       function setOptEnabled(label, cb, n) {
         if (!cb) return;
         var none = !n;
@@ -701,7 +701,7 @@
         fr.readAsText(file, 'utf-8');
       }
 
-      /* 失败键归个类，提示里说人话，别把原始键名甩出来 */
+      /* 失败键归类：提示用可读分类名，不暴露原始键名 */
       function classifyKey(k) {
         if (/:ai:history$/.test(k) || k === 'ai_assistant_history_v1') return 'AI 对话历史';
         if (bucketOf(k) === 'aiConfig') return 'AI 配置';
@@ -760,7 +760,7 @@
           imgPut.then(function (n) {
             if (opt.onImporting) opt.onImporting();
 
-            /* 有键没写进去就不报成功，也不自动刷新 —— 刷掉现场就再也说不清了 */
+            /* 有键未写入即不报成功，也不自动刷新：刷新会丢失失败项，无法再核对 */
             if (failed.length) {
               var cats = [];
               failed.forEach(function (k) {
