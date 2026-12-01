@@ -192,9 +192,13 @@
         var id = item.getAttribute('data-id');
         KB.CloudBackup.fetchSnapshot(id).then(function (res) {
           if (!res.ok) { toast('读取快照失败：' + (res.error || '')); return; }
+          var raw = res.data && res.data.payload;
           var obj = null;
-          try { obj = JSON.parse(res.data.payload); }
-          catch (err) { toast('快照内容损坏，无法恢复'); return; }
+          if (raw && typeof raw === 'object') obj = raw;
+          else {
+            try { obj = JSON.parse(raw); }
+            catch (err) { toast('快照内容损坏，无法恢复'); return; }
+          }
           return sync.cloud.importObject(obj).then(function () { return true; });
         }).catch(function (err) {
           toast('恢复中断：' + String((err && err.message) || err));

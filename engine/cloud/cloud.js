@@ -172,13 +172,18 @@
       if (!cloud) return Promise.resolve({ error: '云端组件未加载' });
       if (!validCode(code)) return Promise.resolve({ error: '链接无效' });
       var args = { p_code: code };
-      if (useRelay()) {
-        return relayOp({ kind: 'fetchShare', args: args }).then(function (res) {
-          if (!res.ok) return { error: res.error };
-          return { data: res.data };
-        });
-      }
-      return cloud.database.rpc('share_fetch', args);
+      var task = useRelay()
+        ? relayOp({ kind: 'fetchShare', args: args })
+        : cloud.database.rpc('share_fetch', args);
+      /* 云端按行返回，单行也包在数组里；两种通道统一收成单个对象 */
+      return task.then(function (res) {
+        if (!res) return { error: '云端操作失败' };
+        if (res.error && !res.ok) return { error: String(res.error.message || res.error) };
+        var d = res.data;
+        if (Array.isArray(d)) d = d[0];
+        if (!d) return { error: '分享不存在或已被删除' };
+        return { data: d };
+      });
     }
 
     function deleteShortShare(code, key) {
@@ -213,7 +218,7 @@
           .catch(function () { return false; });
       }
       return relayOp({ kind: 'updateShareTitle', args: args }).then(function (res) {
-        return !!(res && res.ok);
+        return !!(res && res.ok && res.data === true);
       }).catch(function () { return false; });
     }
 
@@ -334,7 +339,13 @@
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayOp({ kind: 'fetchSnapshot', args: args });
+      /* 中转页回传的是云端数据原样，单行也用数组包着，这里与直连分支收成同一形状 */
+      return relayOp({ kind: 'fetchSnapshot', args: args }).then(function (res) {
+        if (!res.ok) return res;
+        var d = Array.isArray(res.data) ? res.data[0] : res.data;
+        if (!d) return { ok: false, error: '快照不存在或已被清理' };
+        return { ok: true, data: d };
+      });
     }
 
     function deleteSnapshot(id) {
@@ -350,7 +361,11 @@
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayOp({ kind: 'deleteSnapshot', args: args });
+      /* 中转页回传的 data 与直连一致，是布尔值，这里收成同一形状 */
+      return relayOp({ kind: 'deleteSnapshot', args: args }).then(function (res) {
+        if (!res || !res.ok) return { ok: false, error: (res && res.error) || '云端操作失败' };
+        return { ok: true, deleted: res.data === true };
+      });
     }
 
     return {

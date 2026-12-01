@@ -4,7 +4,7 @@
 
 'use strict';
 
-var CACHE = 'kb-shell-20261201ac';
+var CACHE = 'kb-shell-20261201ae';
 var INDEX_RE = /\/search-index\.js$/;
 var STATIC_RE = /\.(?:js|css|png|svg|ico|woff2?|webmanifest)$/i;
 
