@@ -40,12 +40,18 @@
     return (n / 1024 / 1024).toFixed(2) + ' MB';
   }
 
-  /* 键值对的 JSON 体积（中文按 UTF-8 三字节估） */
-  function roughBytes(str) {
+  /* 字符串的 UTF-8 字节数，与导出文件的真实大小同口径 */
+  function utf8Bytes(str) {
+    try {
+      if (global.TextEncoder) return new global.TextEncoder().encode(str).length;
+    } catch (e) {}
     var n = 0;
     for (var i = 0; i < str.length; i++) {
       var c = str.charCodeAt(i);
-      n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF) { n += 4; i++; }
+      else n += 3;
     }
     return n;
   }
@@ -356,21 +362,13 @@
 
       function refreshSize() {
         if (!expSize) return;
-        var data = exportData || collectLocal();
-        var picked = pickData(data);
-        var bytes = 0;
-        Object.keys(picked).forEach(function (k) {
-          bytes += roughBytes(k) + roughBytes(picked[k]);
-        });
-
-        /* 勾选带图且图床读完时把图片字节折算进预计体积，base64 膨胀约 1/3 */
-        var want = !expImages || expImages.checked;
-        if (want && imgState !== 'loading' && imgState !== 'off') {
-          var imgBytes = 0;
-          (imgEntries || []).forEach(function (it) { imgBytes += (it.blob && it.blob.size) || 0; });
-          bytes += Math.round(imgBytes * 1.37);
+        if (imgState === 'loading') {
+          expSize.textContent = '正在统计内容大小…';
+          return;
         }
-
+        var bytes;
+        try { bytes = measurePayload(currentOpts()); }
+        catch (err) { expSize.textContent = '请至少勾选一类有数据的内容'; return; }
         expSize.innerHTML = '预计文件大小约 <b>' + esc(fmtBytes(bytes)) + '</b>';
       }
 
@@ -378,20 +376,10 @@
       if (expConfig) expConfig.addEventListener('change', refreshSize);
       if (expHistory) expHistory.addEventListener('change', refreshSize);
 
-      /* 云端上传弹窗的体积预估，算法与 refreshSize 一致但不碰 DOM */
+      /* 云端上传弹窗的体积预估：与打包后真实字节同口径，不碰 DOM */
       function estimateBytes(opts) {
-        var data = exportData || pruneShells(collectLocal());
-        var picked = pickData(data, opts || {});
-        var bytes = 0;
-        Object.keys(picked).forEach(function (k) {
-          bytes += roughBytes(k) + roughBytes(picked[k]);
-        });
-        if ((opts && opts.images !== false) && imgState !== 'loading' && imgState !== 'off') {
-          var imgBytes = 0;
-          (imgEntries || []).forEach(function (it) { imgBytes += (it.blob && it.blob.size) || 0; });
-          bytes += Math.round(imgBytes * 1.37);
-        }
-        return bytes;
+        try { return measurePayload(opts || {}); }
+        catch (e) { return 0; }
       }
 
       function exportName() {
@@ -401,13 +389,9 @@
           '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + '.json';
       }
 
-      /* 组一份完整备份 payload（本机下载与云端上传共用同一结构与编码）。
-         opts: { images, config, history } 缺省视为勾选。
-         返回 Promise<payload>，结构见文件头注释（version 2）。 */
-      function buildPayload(opts) {
-        var o = opts || {};
+      /* 备份数据的取数口径：按勾选挑键、剔除 AI 配置里的 API Key */
+      function payloadInputs(o) {
         var data = pickData(pruneShells(collectLocal()), o);
-        /* AI 配置里的 API Key 属本机凭据，不写进备份文件。 */
         Object.keys(data).forEach(function (k) {
           if (!/:ai:cfg$/.test(k)) return;
           try {
@@ -420,57 +404,87 @@
         });
         var keys = Object.keys(data);
         if (!keys.length) throw new Error('请至少勾选一类有数据的内容');
-        var counts = bucketCounts(data);
-        var want = o.images !== false;
-        var refsNow = refIdsOf(data);
-        var refCount = Object.keys(refsNow).length;
+        return { data: data, keys: keys };
+      }
 
+      /* 正文引用的图才进备份，按最终数据筛一遍 */
+      function imagePool(data) {
+        var refsNow = refIdsOf(data);
+        return (imgEntries || []).filter(function (it) { return refsNow[it.id]; });
+      }
+
+      /* 按固定结构装配 payload；blobs 传 null 表示不带图片 */
+      function assemblePayload(o, inp, blobs) {
+        var counts = bucketCounts(inp.data);
+        var want = o.images !== false;
+        var refCount = Object.keys(refIdsOf(inp.data)).length;
         var payload = {
           app: 'kb-framework',
           version: 2,
           projectId: opt.projectId || 'default',
           exportedAt: new Date().toISOString(),
-          count: keys.length,
-          blobCount: 0,
+          count: inp.keys.length,
+          blobCount: blobs ? blobs.length : 0,
           incomplete: false,
           note: '',
-          data: data,
-          blobs: null
+          data: inp.data,
+          blobs: blobs || null
         };
 
-        /* 排除掉的那类数据里引用的图也不该进备份，这里按最终数据再筛一次 */
-        var pool = (imgEntries || []).filter(function (it) { return refsNow[it.id]; });
-        var chain;
-        if (want && imgState === 'ok' && pool.length) {
-          chain = Promise.all(pool.map(function (it) {
-            return blobToB64(it.blob).then(function (b64) {
-              return b64 ? { id: it.id, type: (it.blob && it.blob.type) || 'image/png', data: b64 } : null;
-            });
-          })).then(function (list) {
-            var ok = list.filter(Boolean);
-            payload.blobs = ok;
-            payload.blobCount = ok.length;
-          });
-        } else {
-          chain = Promise.resolve();
+        /* 正文引用的图比实际带走的少就算不完整；库里早已没有的图也要计入，
+           否则备份会自称完整、导入端也不会提醒 */
+        var got = blobs ? blobs.length : 0;
+        var wantImg = want || imgState === 'off';
+        payload.incomplete = wantImg && refCount > 0 && (imgState === 'off' || got < refCount);
+
+        /* 备份说明与导入面板同口径同顺序：数据 → 图片 → 配置 → 历史，有的才写 */
+        var bits = [];
+        if (counts.study) bits.push('学习数据 ' + counts.study + ' 条');
+        if (payload.blobs && payload.blobs.length) bits.push('笔记图片 ' + payload.blobs.length + ' 张');
+        if (counts.aiConfig) bits.push('AI 配置 ' + counts.aiConfig + ' 条');
+        if (counts.aiHistory) bits.push('AI 对话历史 ' + counts.aiHistory + ' 条');
+        payload.note = bits.join('、');
+        return payload;
+      }
+
+      /* 组一份完整备份 payload（本机下载与云端上传共用同一结构与编码）。
+         opts: { images, config, history } 缺省视为勾选。
+         返回 Promise<payload>，结构见文件头注释（version 2）。 */
+      function buildPayload(opts) {
+        var o = opts || {};
+        var inp = payloadInputs(o);
+        var want = o.images !== false;
+        var pool = imagePool(inp.data);
+        if (!(want && imgState === 'ok' && pool.length)) {
+          return Promise.resolve(assemblePayload(o, inp, null));
         }
-
-        return chain.then(function () {
-          /* 正文引用的图比实际带走的少就算不完整；库里早已没有的图也要计入，
-             否则备份会自称完整、导入端也不会提醒 */
-          var got = payload.blobs ? payload.blobs.length : 0;
-          var wantImg = want || imgState === 'off';
-          payload.incomplete = wantImg && refCount > 0 && (imgState === 'off' || got < refCount);
-
-          /* 备份说明与导入面板同口径同顺序：数据 → 图片 → 配置 → 历史，有的才写 */
-          var bits = [];
-          if (counts.study) bits.push('学习数据 ' + counts.study + ' 条');
-          if (payload.blobs && payload.blobs.length) bits.push('笔记图片 ' + payload.blobs.length + ' 张');
-          if (counts.aiConfig) bits.push('AI 配置 ' + counts.aiConfig + ' 条');
-          if (counts.aiHistory) bits.push('AI 对话历史 ' + counts.aiHistory + ' 条');
-          payload.note = bits.join('、');
-          return payload;
+        return Promise.all(pool.map(function (it) {
+          return blobToB64(it.blob).then(function (b64) {
+            return b64 ? { id: it.id, type: (it.blob && it.blob.type) || 'image/png', data: b64 } : null;
+          });
+        })).then(function (list) {
+          return assemblePayload(o, inp, list.filter(Boolean));
         });
+      }
+
+      /* 备份体积：按真实 payload 的 UTF-8 字节数算，图片按 base64 长度计入，
+         不真的编码图片，切换勾选即可即时刷新 */
+      function measurePayload(opts) {
+        var o = opts || {};
+        var inp = payloadInputs(o);
+        var want = o.images !== false;
+        var pool = imagePool(inp.data);
+        var withImg = want && imgState === 'ok' && pool.length > 0;
+        var blobs = withImg ? pool.map(function (it) {
+          return { id: it.id, type: (it.blob && it.blob.type) || 'image/png', data: '' };
+        }) : null;
+        var bytes = utf8Bytes(JSON.stringify(assemblePayload(o, inp, blobs)));
+        if (blobs) {
+          blobs.forEach(function (b, i) {
+            bytes += Math.ceil(((pool[i].blob && pool[i].blob.size) || 0) / 3) * 4;
+          });
+        }
+        return bytes;
       }
 
       /* 导出弹窗的当前勾选状态 */
