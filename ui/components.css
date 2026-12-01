@@ -1078,6 +1078,7 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
   letter-spacing: 1px;
 }
 .cloud-code-row input:focus { outline: none; border-color: var(--cloud-act-up-line); }
+.cloud-code-row input.masked { -webkit-text-security: disc; }
 .cloud-code-eye,
 .cloud-code-apply {
   flex: 0 0 auto;

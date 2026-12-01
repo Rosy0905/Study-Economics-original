@@ -49,9 +49,10 @@
     if (eye) {
       var inp = document.getElementById('cloudCodeInput');
       if (!inp) return;
-      var hidden = inp.type === 'password';
-      inp.type = hidden ? 'text' : 'password';
-      eye.innerHTML = hidden ? EYE_OFF : EYE_OPEN;
+      /* 遮住靠样式实现，输入框始终是普通文本框，不触发浏览器的密码保存提示 */
+      var masked = inp.classList.contains('masked');
+      inp.classList.toggle('masked', !masked);
+      eye.innerHTML = masked ? EYE_OPEN : EYE_OFF;
       return;
     }
     var apply = t.closest('#cloudCodeApply');
@@ -75,9 +76,9 @@
       apply.disabled = false;
       if (!r || !r.ok) { say('应用失败：' + ((r && r.error) || '请稍后重试')); return; }
       say('同步码已应用');
-      input.type = 'password';
+      input.classList.add('masked');
       var eyeEl = document.getElementById('cloudCodeEye');
-      if (eyeEl) eyeEl.innerHTML = EYE_OPEN;
+      if (eyeEl) eyeEl.innerHTML = EYE_OFF;
       if (panelRefresh) panelRefresh();
     }, function (err) {
       apply.disabled = false;
@@ -127,12 +128,20 @@
         if (codeInput && KB.CloudBackup) codeInput.value = KB.CloudBackup.ownerCode();
       }
 
+      /* 默认遮住：打开面板时同步码显示为圆点，点眼睛才看明文 */
+      function maskCode() {
+        if (!codeInput) return;
+        codeInput.classList.add('masked');
+        if (codeEye) codeEye.innerHTML = EYE_OFF;
+      }
+
       function show(el) { el.classList.add('show'); }
       function hide(el) { el.classList.remove('show'); }
 
       function open() {
         show(overlay);
         fillCode();
+        maskCode();
         refreshList();
       }
       function close() {

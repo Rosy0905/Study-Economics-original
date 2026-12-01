@@ -13,7 +13,7 @@
 <title>南开经济学 · 知识库</title>
 <link rel="stylesheet" href="ui/tokens.css?v=20261201ac">
 <link rel="stylesheet" href="theme/tokens.css?v=20261201ac">
-<link rel="stylesheet" href="ui/components.css?v=20261201ac">
+<link rel="stylesheet" href="ui/components.css?v=20261201ah">
 <link rel="stylesheet" href="ui/home.css?v=20261201ac">
 </head>
 <body class="page-home">
@@ -191,8 +191,8 @@
       </button>
     </div>
     <div class="cloud-code-row">
-      <input type="password" id="cloudCodeInput" maxlength="64" autocomplete="off" spellcheck="false" />
-      <button class="cloud-code-eye" id="cloudCodeEye" type="button" aria-label="显示或隐藏同步码"><svg viewBox="0 0 20 14" width="18" height="13" aria-hidden="true"><path d="M1.5 7C3.6 3.4 6.6 1.5 10 1.5s6.4 1.9 8.5 5.5C16.4 10.6 13.4 12.5 10 12.5S3.6 10.6 1.5 7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="10" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
+      <input type="text" class="masked" id="cloudCodeInput" maxlength="64" autocomplete="off" spellcheck="false" />
+      <button class="cloud-code-eye" id="cloudCodeEye" type="button" aria-label="显示或隐藏同步码"><svg viewBox="0 0 20 14" width="18" height="13" aria-hidden="true"><path d="M1.5 7C3.6 3.4 6.6 1.5 10 1.5s6.4 1.9 8.5 5.5C16.4 10.6 13.4 12.5 10 12.5S3.6 10.6 1.5 7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="10" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 12L16.5 2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
       <button class="cloud-code-apply" id="cloudCodeApply" type="button">应用</button>
     </div>
     <p class="cloud-code-hint">同步码即身份：持同码的设备共用快照与分享清单，换设备填同一码即可</p>
@@ -272,7 +272,7 @@
 <script src="ai.config.js?v=20261201ac" defer></script>
 <script src="engine/cloud/index.global.js?v=20261201ac" defer></script>
 <script src="engine/cloud/cloud.js?v=20261201ae" defer></script>
-<script src="engine/cloud/backup-ui.js?v=20261201ad" defer></script>
+<script src="engine/cloud/backup-ui.js?v=20261201ah" defer></script>
 <script src="engine/home.js?v=20261201ac" defer></script>
 <script>
 /* 离线与复访缓存：注册失败不影响页面本身 */
