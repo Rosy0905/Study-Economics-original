@@ -149,15 +149,98 @@
       });
     }
 
+    /* ======================= 图片浮层查看器 ============================== */
+    var lbEl = null, lbImg = null, lbVal = null;
+    var lbScale = 1, lbTx = 0, lbTy = 0, lbNatW = 1, lbNatH = 1, lbDrag = null;
+
+    function lbApply() {
+      lbImg.style.transform = 'translate(' + lbTx + 'px,' + lbTy + 'px) scale(' + lbScale + ')';
+      lbVal.textContent = Math.round(lbScale * 100) + '%';
+    }
+    function lbSetScale(s) {
+      lbScale = Math.max(0.1, Math.min(8, s));
+      lbApply();
+    }
+    function lbFit() {
+      var pad = 40;
+      var s = Math.min((global.innerWidth - pad * 2) / lbNatW, (global.innerHeight - pad * 2 - 70) / lbNatH);
+      lbTx = 0; lbTy = 0;
+      lbSetScale(Math.max(0.1, Math.min(8, s)));
+    }
+    function lbReset() { lbScale = 1; lbTx = 0; lbTy = 0; lbApply(); }
+    function lbClose() { lbEl.classList.remove('show'); lbReset(); }
+
+    function buildLightbox() {
+      if (lbEl) return;
+      lbEl = document.createElement('div');
+      lbEl.className = 'ai-lightbox';
+      lbEl.innerHTML =
+        '<img alt="查看大图">' +
+        '<button class="ai-lightbox-close" type="button" title="关闭（Esc）">✕</button>' +
+        '<div class="ai-lightbox-bar">' +
+          '<button type="button" data-z="out" title="缩小">−</button>' +
+          '<span class="val">100%</span>' +
+          '<button type="button" data-z="in" title="放大">＋</button>' +
+          '<span class="vsep"></span>' +
+          '<button type="button" class="txt" data-z="fit">适应窗口</button>' +
+          '<button type="button" class="txt" data-z="one">1:1</button>' +
+        '</div>';
+      document.body.appendChild(lbEl);
+      lbImg = lbEl.querySelector('img');
+      lbVal = lbEl.querySelector('.val');
+
+      lbEl.addEventListener('click', function (e) {
+        if (e.target === lbEl) lbClose();
+      });
+      lbEl.querySelector('.ai-lightbox-close').addEventListener('click', lbClose);
+      lbEl.querySelector('.ai-lightbox-bar').addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-z]');
+        if (!b) return;
+        var z = b.getAttribute('data-z');
+        if (z === 'in') lbSetScale(lbScale * 1.25);
+        else if (z === 'out') lbSetScale(lbScale / 1.25);
+        else if (z === 'fit') lbFit();
+        else { lbScale = 1; lbTx = 0; lbTy = 0; lbApply(); }
+      });
+      lbEl.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        lbSetScale(lbScale * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+      }, { passive: false });
+      lbImg.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        lbDrag = { x: e.clientX - lbTx, y: e.clientY - lbTy };
+        lbImg.classList.add('dragging');
+        if (lbImg.setPointerCapture) { try { lbImg.setPointerCapture(e.pointerId); } catch (err) {} }
+      });
+      lbImg.addEventListener('pointermove', function (e) {
+        if (!lbDrag) return;
+        lbTx = e.clientX - lbDrag.x;
+        lbTy = e.clientY - lbDrag.y;
+        lbApply();
+      });
+      function endDrag() { lbDrag = null; lbImg.classList.remove('dragging'); }
+      lbImg.addEventListener('pointerup', endDrag);
+      lbImg.addEventListener('pointercancel', endDrag);
+      document.addEventListener('keydown', function (e) {
+        if (!lbEl.classList.contains('show')) return;
+        if (e.key === 'Escape') lbClose();
+        else if (e.key === '+' || e.key === '=') lbSetScale(lbScale * 1.25);
+        else if (e.key === '-') lbSetScale(lbScale / 1.25);
+      });
+    }
+
     function openLightbox(src) {
-      var lb = document.createElement('div');
-      lb.className = 'ai-lightbox';
-      var img = document.createElement('img');
-      img.src = src;
-      lb.appendChild(img);
-      lb.addEventListener('click', function () { lb.remove(); });
-      document.body.appendChild(lb);
-      global.requestAnimationFrame(function () { lb.classList.add('show'); });
+      buildLightbox();
+      lbImg.src = src;
+      lbReset();
+      var probe = new Image();
+      probe.onload = function () {
+        lbNatW = probe.naturalWidth || 1;
+        lbNatH = probe.naturalHeight || 1;
+        lbFit();
+      };
+      probe.src = src;
+      lbEl.classList.add('show');
     }
 
     function buildAttachView(atts) {

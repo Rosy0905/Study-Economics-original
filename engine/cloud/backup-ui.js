@@ -1,0 +1,281 @@
+/* 云端备份 · 面板与上传弹窗的接线。
+   依赖：KB.CloudBackup（engine/cloud/cloud.js）、主页同步模块 cloud API
+   （home.js 把 KB.Sync.mount 的返回值传进来）、KB.UI 的弹层与轻提示。
+
+   快照互不合并：上传 = 新增一份完整备份；恢复 = 备份里有哪块就覆盖哪块，
+   本机多出的数据不动（与导入 JSON 文件同一条确认与覆盖链路）。
+
+   快照保留最近 5 份（云端全局，不分设备），超出在上传后由云端函数自动清理。 */
+(function (global) {
+  'use strict';
+
+  var KB = global.KB = global.KB || {};
+
+  var esc = KB.escape;
+
+  function fmtBytes(n) {
+    if (!n) return '0 B';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(2) + ' MB';
+  }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  /* ISO 时间 → 「MM-DD HH:MM」本地展示 */
+  function fmtTime(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '时间未知';
+    return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' +
+      pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  KB.CloudUI = {
+    mount: function (opt) {
+      var sync = opt && opt.sync;
+      if (!sync || !sync.cloud) return null;
+      if (!KB.CloudBackup || !KB.CloudBackup.available) return null;
+
+      var toast = (opt && opt.toast) || function () {};
+
+      var overlay = document.getElementById('cloudOverlay');
+      var snapList = document.getElementById('cloudSnapList');
+      var snapMeta = document.getElementById('cloudSnapMeta');
+      var upBtn = document.getElementById('cloudUpBtn');
+      var downBtn = document.getElementById('cloudDownBtn');
+      var cancelBtn = document.getElementById('cloudCancel');
+
+      var upOverlay = document.getElementById('cloudUploadOverlay');
+      var upSize = document.getElementById('cloudUpSize');
+      var upOk = document.getElementById('cloudUpOk');
+      var upCancel = document.getElementById('cloudUpCancel');
+      var cbStudy = document.getElementById('cUpStudy');
+      var cbImages = document.getElementById('cUpImages');
+      var cbConfig = document.getElementById('cUpConfig');
+      var cbHistory = document.getElementById('cUpHistory');
+      var optStudy = document.getElementById('cOptStudy');
+      var optImages = document.getElementById('cOptImages');
+      var optConfig = document.getElementById('cOptConfig');
+      var optHistory = document.getElementById('cOptHistory');
+
+      if (!overlay || !snapList || !upOverlay) return null;
+
+      var prepared = null;   /* cloudPrepare() 的结果缓存 */
+      var uploading = false;
+      var restoring = false;
+
+      function show(el) { el.classList.add('show'); }
+      function hide(el) { el.classList.remove('show'); }
+
+      function open() {
+        show(overlay);
+        refreshList();
+      }
+      function close() {
+        hide(overlay);
+      }
+
+      /* ---------------- 快照列表 ---------------- */
+
+      function renderList(list) {
+        if (!list.length) {
+          snapList.innerHTML = '<div class="cloud-snap-empty">云端还没有快照，先上传一份吧</div>';
+          snapMeta.textContent = '';
+          return;
+        }
+        var total = 0;
+        list.forEach(function (it) { total += (+it.byte_size || 0); });
+        snapMeta.textContent = '共 ' + list.length + ' 份 · 约 ' + fmtBytes(total);
+
+        var html = '';
+        list.forEach(function (it) {
+          html += '<div class="cloud-snap-item" data-id="' + esc(String(it.id)) + '">' +
+            '<span class="dot"></span>' +
+            '<span class="tm">' + esc(fmtTime(it.created_at)) + '</span>' +
+            '<span class="sum">' + esc(String(it.summary || '未记录内容摘要')) + '</span>' +
+            '<span class="sz">' + esc(fmtBytes(+it.byte_size || 0)) + '</span>' +
+            '<button class="del" type="button" data-id="' + esc(String(it.id)) + '">删除</button>' +
+            '</div>';
+        });
+        snapList.innerHTML = html;
+      }
+
+      function refreshList() {
+        snapList.innerHTML = '<div class="cloud-snap-empty">正在读取云端快照…</div>';
+        snapMeta.textContent = '';
+        KB.CloudBackup.listSnapshots().then(function (res) {
+          if (!res.ok) {
+            snapList.innerHTML = '<div class="cloud-snap-empty">云端暂不可用：' + esc(res.error || '') + '\n可能是网络问题、额度用尽或会员到期</div>';
+            return;
+          }
+          renderList(res.data || []);
+        });
+      }
+
+      /* 点快照 = 恢复：拉全文 → 走导入确认（模块明细在确认层里列清） */
+      snapList.addEventListener('click', function (e) {
+        var delBtn = e.target.closest('.del');
+        if (delBtn) {
+          e.stopPropagation();
+          askDelete(delBtn.getAttribute('data-id'));
+          return;
+        }
+        var item = e.target.closest('.cloud-snap-item');
+        if (!item || restoring) return;
+        restoring = true;
+        var id = item.getAttribute('data-id');
+        KB.CloudBackup.fetchSnapshot(id).then(function (res) {
+          if (!res.ok) { toast('读取快照失败：' + (res.error || '')); return; }
+          var obj = null;
+          try { obj = JSON.parse(res.data.payload); }
+          catch (err) { toast('快照内容损坏，无法恢复'); return; }
+          return sync.cloud.importObject(obj).then(function () { return true; });
+        }).catch(function (err) {
+          toast('恢复中断：' + String((err && err.message) || err));
+        }).then(function () {
+          restoring = false;
+        });
+      });
+
+      function askDelete(id) {
+        if (!id) return;
+        var ask = (KB.UI && KB.UI.confirm)
+          ? KB.UI.confirm
+          : function (o) { return Promise.resolve(global.confirm(o.message)); };
+        Promise.resolve(ask({
+          title: '删除快照',
+          message: '删除后无法找回。\n\n确定删除这份云端快照吗？',
+          okText: '删除',
+          danger: true
+        })).then(function (ok) {
+          if (!ok) return;
+          KB.CloudBackup.deleteSnapshot(id).then(function (res) {
+            if (!res.ok) { toast('删除失败：' + (res.error || '')); return; }
+            if (!res.deleted) { toast('删除失败：快照不存在或已被清理'); return; }
+            toast('快照已删除');
+            refreshList();
+          });
+        });
+      }
+
+      /* ---------------- 上传弹窗 ---------------- */
+
+      /* 无数据的分类整条禁用并取消勾选，免得勾了个空 */
+      function setOptEnabled(label, cb, has) {
+        if (!cb) return;
+        var none = !has;
+        cb.disabled = none;
+        cb.checked = !none;
+        if (label) label.classList.toggle('disabled', none);
+      }
+
+      function uploadOpts() {
+        return {
+          study: !cbStudy || cbStudy.checked,
+          images: !cbImages || cbImages.checked,
+          config: !cbConfig || cbConfig.checked,
+          history: !cbHistory || cbHistory.checked
+        };
+      }
+
+      function refreshUpSize() {
+        if (!upSize) return;
+        if (!prepared) { upSize.textContent = '正在统计本机数据…'; return; }
+        var bytes = prepared.estimate(uploadOpts());
+        upSize.innerHTML = '☁️ 将存到云端 · 预计约 <b>' + esc(fmtBytes(bytes)) + '</b>';
+      }
+
+      function syncUpOptions() {
+        if (!prepared) return;
+        setOptEnabled(optStudy, cbStudy, prepared.counts.study > 0);
+        setOptEnabled(optConfig, cbConfig, prepared.counts.aiConfig > 0);
+        setOptEnabled(optHistory, cbHistory, prepared.counts.aiHistory > 0);
+        var st = prepared.imagesState();
+        var imgs = st === 'ok' && prepared.imagesCount() > 0;
+        setOptEnabled(optImages, cbImages, imgs);
+        refreshUpSize();
+      }
+
+      function openUpload() {
+        show(upOverlay);
+        prepared = null;
+        uploading = false;
+        upSize.textContent = '正在统计本机数据…';
+        sync.cloud.prepare().then(function (p) {
+          prepared = p;
+          if (!p.total) {
+            hide(upOverlay);
+            toast('本机暂无记录，先学一点再备份吧~~');
+            return;
+          }
+          syncUpOptions();
+        });
+      }
+
+      if (cbImages) cbImages.addEventListener('change', refreshUpSize);
+      if (cbConfig) cbConfig.addEventListener('change', refreshUpSize);
+      if (cbHistory) cbHistory.addEventListener('change', refreshUpSize);
+
+      if (upOk) {
+        upOk.addEventListener('click', function () {
+          if (uploading) return;
+          uploading = true;
+          upOk.textContent = '上传中…';
+          sync.cloud.build(uploadOpts()).then(function (payload) {
+            return KB.CloudBackup.uploadSnapshot({
+              payload: JSON.stringify(payload),
+              summary: payload.note || ''
+            }).then(function (res) {
+              uploading = false;
+              upOk.textContent = '上传到云端';
+              if (!res.ok) { toast(res.error || '上传失败'); return; }
+              hide(upOverlay);
+              toast('已备份到云端：' + (payload.note || ''));
+              refreshList();
+            });
+          }).catch(function (err) {
+            uploading = false;
+            upOk.textContent = '上传到云端';
+            toast('上传失败：' + String((err && err.message) || err));
+          });
+        });
+      }
+      if (upCancel) {
+        upCancel.addEventListener('click', function () { hide(upOverlay); });
+      }
+
+      /* ---------------- 面板入口 ---------------- */
+
+      if (upBtn) upBtn.addEventListener('click', openUpload);
+      if (downBtn) {
+        downBtn.addEventListener('click', function () {
+          if (!snapList.querySelector('.cloud-snap-item')) {
+            toast('云端还没有快照，先上传一份吧');
+            return;
+          }
+          toast('点下面任意一份快照即可恢复');
+        });
+      }
+      if (cancelBtn) cancelBtn.addEventListener('click', close);
+      overlay.addEventListener('click', function (e) {
+        if (e.target === overlay) close();
+      });
+      upOverlay.addEventListener('click', function (e) {
+        if (e.target === upOverlay) hide(upOverlay);
+      });
+
+      /* Escape：先关上传弹窗，再关面板（与导出弹层同一优先级习惯） */
+      document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        if (upOverlay.classList.contains('show')) { hide(upOverlay); return; }
+        if (overlay.classList.contains('show')) close();
+      });
+
+      return {
+        open: open,
+        close: close,
+        refreshList: refreshList
+      };
+    }
+  };
+})(window);

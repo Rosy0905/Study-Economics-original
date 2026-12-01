@@ -892,6 +892,10 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
   opacity: .45;
   background: var(--export-opt-bg-off);
 }
+/* 没数据的选项连「必导」徽标一起藏，免得空勾还挂着必导字样 */
+.exp-opt.disabled .exp-badge {
+  display: none;
+}
 /* 触摸设备按下反馈（悬停效果只在支持鼠标的设备上生效） */
 .exp-opt:active {
   background: var(--export-opt-bg-active);
@@ -992,6 +996,143 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
 }
 @media (hover: hover) and (pointer: fine) {
   .cbtn-export:hover { filter: brightness(1.05); }
+}
+
+/* ================= 云端备份弹层（面板 + 快照列表） =================
+   骨架与清除/导出弹层共用 .dlg-*（标题描述保持居中）；
+   上传勾选弹层整体复用导出弹层的 .export-box / .exp-opt / .cbtn-export，
+   只有面板本体是新样式 --cloud-*，列表区自己的左对齐写在各自的规则里 */
+.dlg-box.cloud-box {
+  width: min(92vw, 400px);
+}
+/* 图标盒与导出面板同规格：30px 高 + 10px 下边距；云朵贴盒底落座，底部空隙与 emoji 一致 */
+.dlg-box.cloud-box .dlg-icon,
+.dlg-box.cloudup-box .dlg-icon {
+  height: 30px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.dlg-box.cloud-box .dlg-icon svg {
+  display: block;
+}
+/* ⬆️ 字面撑满整格，缩到 24px 才与 📤 的视觉体量相当 */
+.dlg-box.cloudup-box .dlg-icon {
+  font-size: 24px;
+}
+
+.cloud-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.cloud-act {
+  flex: 1;
+  border-radius: 12px;
+  padding: 11px 8px;
+  border: 1.8px solid;
+  cursor: pointer;
+  font-family: inherit;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transition: transform .15s ease, border-color .18s ease, background .18s ease;
+}
+.cloud-act .em { font-size: 19px; line-height: 1.15; }
+.cloud-act .nm { font-size: 13px; font-weight: 700; }
+.cloud-act .sub { font-size: 10.5px; opacity: .75; }
+.cloud-act:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) {
+  .cloud-act:hover { transform: translateY(-2px); }
+}
+.cloud-act.up {
+  background: var(--cloud-act-up-bg);
+  border-color: var(--cloud-act-up-line);
+  color: var(--cloud-act-up-ink);
+}
+.cloud-act.down {
+  background: var(--cloud-act-down-bg);
+  border-color: var(--cloud-act-down-line);
+  color: var(--cloud-act-down-ink);
+}
+
+.cloud-snap-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+  font-size: 11.5px;
+  color: var(--cloud-snap-sub);
+}
+.cloud-snap-meta { font-size: 10.5px; color: var(--cloud-meta-ink); }
+.cloud-snap-list {
+  margin-top: 8px;
+  border: 1px solid var(--cloud-snap-line);
+  border-radius: 12px;
+  background: var(--cloud-snap-bg);
+  max-height: 196px;
+  overflow-y: auto;
+}
+.cloud-snap-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-bottom: 1px dashed var(--cloud-snap-line);
+  cursor: pointer;
+  text-align: left;
+  transition: background .15s ease;
+}
+.cloud-snap-item:last-child { border-bottom: none; }
+@media (hover: hover) and (pointer: fine) {
+  .cloud-snap-item:hover { background: var(--cloud-snap-hover); }
+}
+.cloud-snap-item .dot {
+  flex: none;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--cloud-snap-dot);
+}
+.cloud-snap-item .tm {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cloud-snap-ink);
+}
+.cloud-snap-item .sum {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--cloud-snap-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cloud-snap-item .sz {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--cloud-snap-sub);
+}
+.cloud-snap-item .del {
+  flex: none;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--cloud-snap-del);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.cloud-snap-empty {
+  padding: 16px 12px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-line;
+  color: var(--cloud-empty-ink);
+  text-align: center;
 }
 
 /* ================= 微信内导出面板（分段复制） =================

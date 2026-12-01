@@ -11,7 +11,7 @@
         box-shadow: 0 4px 12px var(--ss-004);
         display: flex; align-items: center; gap: 13px; flex-wrap: wrap;
     }
-    /* 26/10/27：与各模块页返回按钮统一为同款 */
+    /* 返回按钮与各模块页同款 */
     .topbar .back {
         display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
         background: var(--ss-005); color: var(--ss-006); padding: 7px 15px 7px 11px; border-radius: 30px;
@@ -60,7 +60,7 @@
         font-size: 13.5px; color: var(--ss-027);
     }
     .sum b { color: var(--ss-028); }
-    /* 分组配色（26/10/28）：色值取自主页各模块卡片，卡片本身仍是白底，
+    /* 分组配色：色值取自主页各模块卡片，卡片本身仍是白底，
        只在标题带、编号标签、章节文字三处上色，靠色相区分模块 */
     /* 四个层级由深到浅：--c 标题 > --cd 标签文字 > --soft 标题带 > --cm 章节文字
        --c 标题色（各模块色压深一档，整页只有这一层用重色）

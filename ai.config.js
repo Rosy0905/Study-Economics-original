@@ -172,6 +172,21 @@ window.AI_CONFIG = {
     downloadedTip: '由 AI 答疑助手生成 · 仅供学习交流'
   },
 
+  /* 云端短链：与镜像发布域名一致，改动域名时三处要同步（endpoint / shareOrigin / 发布域名） */
+  cloud: {
+    endpoint: 'https://study-economics-original.app.workbuddy.host',
+    oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
+    publishableKey: 'wbpk_sIsvl6rBT6ii6VK3U113ch_EM95TVqkTu3mIF032RGxLA8sZJt4gZMX',
+    shareOrigin: 'https://study-economics-original.app.workbuddy.host',
+    shareCodeParam: 'sharecode=5NABGBEBPY',
+    table: 'ai_shares',
+    relayPage: 'cloud-relay.html',
+    maxPayloadChars: 12000000,
+    writeTimeout: 60000,
+    backupTable: 'cloud_snapshots',
+    maxSnapshotBytes: 33000000
+  },
+
   features: {
     saveAsCard: true,
     saveAsCardDefaultSubject: '微观'

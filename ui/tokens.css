@@ -755,8 +755,15 @@ body[data-preset='latex'] {
   --home-sync-export-line: #b89ee0;
   --home-sync-export-ink: #6a4a9a;
   --home-sync-export-soft: #f0eaf8;
+  /* 云端球（湖水青描边 + 天空蓝云朵） */
+  --home-sync-cloud-line: #7fccb4;
+  --home-sync-cloud-ink: #35856e;
+  --home-sync-cloud-soft: #e9f6f1;
+  --home-sync-cloud-ic: #7ba3c5;
+  --home-sync-cloud-ic-stroke: #4f7598;
+  --home-sync-cloud-dist: 56px;
   --home-sync-orb-sheen: #ffffff;
-  --home-sync-orb-shadow: rgba(90, 140, 115, .14);
+  --home-sync-orb-shadow: rgba(90, 130, 175, .14);
   --home-sync-orb-shadow-hover: rgba(90, 140, 115, .22);
 
   /* 导出选择弹层 */
@@ -782,6 +789,23 @@ body[data-preset='latex'] {
   --export-btn-bg: linear-gradient(135deg, #6fc9a3, #3fa87a);
   --export-btn-ink: #ffffff;
   --export-btn-shadow: rgba(63, 168, 122, .28);
+
+  /* 云端备份弹层（骨架走 --dlg-*，快照列表与上传键用 --cloud-*） */
+  --cloud-act-up-bg: #e9f6f0;
+  --cloud-act-up-line: #a5dcc2;
+  --cloud-act-up-ink: #2e7a54;
+  --cloud-act-down-bg: #f0eaf8;
+  --cloud-act-down-line: #b89ee0;
+  --cloud-act-down-ink: #6a4a9a;
+  --cloud-snap-bg: #ffffff;
+  --cloud-snap-line: #e2f0e8;
+  --cloud-snap-ink: #1e4a2a;
+  --cloud-snap-sub: #7a9a88;
+  --cloud-snap-hover: #f4fbf7;
+  --cloud-snap-dot: #3fa87a;
+  --cloud-snap-del: #b1502e;
+  --cloud-meta-ink: #9ab5a5;
+  --cloud-empty-ink: #9ab5a5;
 
   /* 微信内导出面板（内置浏览器不支持下载，改分段复制） */
   --wx-overlay: rgba(28, 48, 36, .55);

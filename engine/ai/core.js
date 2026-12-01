@@ -124,6 +124,7 @@
       isSharedView: false,
       sharedLinkBroken: false,
       sharedLinkReason: '',
+      cloudShareCode: null,
       selecting: false,
       selectedSet: {},
       isStreaming: false,
@@ -155,6 +156,7 @@
     S.isSharedView = shared.shared;
     S.sharedLinkBroken = shared.broken;
     S.sharedLinkReason = shared.reason || '';
+    if (shared.cloudCode) S.cloudShareCode = shared.cloudCode;
     if (S.isSharedView) {
       document.body.classList.add('shared-ai-view');
       document.title = '来自分享的对话';
@@ -473,6 +475,42 @@
       util.toast(S.sharedLinkReason === 'too-long'
         ? '⚠️ 分享链接超长，转发时多半被截断了，请让对方重新生成'
         : '⚠️ 分享链接不完整，可能转发时被截断了，请让对方重新生成');
+    }
+
+    /* 云端短链视图：按码取回内容后走同一套只读渲染；
+       加载期间盖占位层，失败换成失效卡片。 */
+    if (S.cloudShareCode) {
+      function endBoot() {
+        try { document.documentElement.classList.remove('share-booting'); } catch (e) {}
+        var cover = document.querySelector('.boot-cover');
+        if (cover) { try { cover.remove(); } catch (e) {} }
+      }
+      function showDead() {
+        endBoot();
+        D.msgsEl.innerHTML = '<div class="share-dead">' +
+          '<div class="sd-ico">🔗</div>' +
+          '<div class="sd-t">这条分享打不开</div>' +
+          '<div class="sd-d">可能已被创建者删除，或者链接没有复制完整。</div>' +
+          '</div>';
+        if (D.headTitle) D.headTitle.textContent = '分享已失效';
+        document.title = '分享已失效';
+      }
+      if (!KB.CloudShare || !KB.CloudShare.available) {
+        showDead();
+      } else {
+        KB.CloudShare.fetchShortShare(S.cloudShareCode).then(function (r) {
+          if (r && r.error) throw new Error(String(r.error.message || r.error));
+          if (!r || !r.data) throw new Error('not-found');
+          var msgs = KB.AICodec.decodeConv(r.data.payload);
+          if (!msgs || !msgs.length) throw new Error('empty');
+          S.history = msgs;
+          endBoot();
+          A.messages.renderHistory();
+          A.nav.build();
+        }).catch(function () {
+          showDead();
+        });
+      }
     }
 
     Object.assign(api, {

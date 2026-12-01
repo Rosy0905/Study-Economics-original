@@ -11,6 +11,9 @@
   var home = cfg.home || {};
   var palettes = global.HOME_PALETTES || {};
 
+  /* 云端备份面板实例：同步球的云端球与 initSync 回调都指向它 */
+  var cloudCtl = null;
+
   /* 渲染时才解析配色：生成器或页面可在 start() 前改 palette 热切换 */
   function paletteColors() { return palettes[home.palette || 'default'] || []; }
 
@@ -392,6 +395,7 @@
       btn: btn,
       orbImport: document.getElementById('orbImport'),
       orbExport: document.getElementById('orbExport'),
+      orbCloud: document.getElementById('orbCloud'),
       fileInput: document.getElementById('importFile'),
       modules: home.modules || [],
       storagePrefix: cfg.storagePrefix,
@@ -400,6 +404,8 @@
       texts: syncCfg.texts || {},
 
       exportOverlay: document.getElementById('exportOverlay'),
+      exportStudy: document.getElementById('expStudy'),
+      optStudy: document.getElementById('optStudy'),
       exportImages: document.getElementById('expImages'),
       optImages: document.getElementById('optImages'),
       exportConfig: document.getElementById('expConfig'),
@@ -411,6 +417,7 @@
       exportCancel: document.getElementById('exportCancel'),
 
       onOpen: function () { if (clearCtl) clearCtl.reset(); },
+      onCloud: function () { if (cloudCtl) cloudCtl.open(); },
       onImporting: function () {
         if (mainTtsCtl && mainTtsCtl.isBusy()) mainTtsCtl.stop();
       },
@@ -468,12 +475,34 @@
     paintRainbowLine();
   }
 
+  /* 云端可用性统一落两处：球显隐 + 同步区 cloud-off 标记。
+     cloud-off 供 CSS 用：无云端球时展开同步，清除钮不必让位。 */
+  function setCloudAvail(ok) {
+    var orbCloud = document.getElementById('orbCloud');
+    var section = document.getElementById('syncSection');
+    if (orbCloud) orbCloud.style.display = ok ? '' : 'none';
+    if (section) section.classList.toggle('cloud-off', !ok);
+  }
+
   /* 花瓣与同步球互斥：展开一边就收起另一边。
-     两个模块互不认识，交叉接线只在这里做一次 */
+     两个模块互不认识，交叉接线只在这里做一次。
+     云端备份面板挂同一根进度条：云端球点击打开面板；
+     云端不可用（无配置 / 组件加载失败）时整颗球隐藏，其余入口不受影响 */
   function mountDataPanels(ttsCtl) {
     var syncCtl = null;
     var clearCtl = initClearData(ttsCtl, function () { return syncCtl; });
     syncCtl = initSync(clearCtl, ttsCtl);
+
+    var cloudOk = !!(syncCtl && syncCtl.cloud &&
+      KB.CloudBackup && KB.CloudBackup.available);
+    setCloudAvail(cloudOk);
+    if (cloudOk && KB.CloudUI) {
+      cloudCtl = KB.CloudUI.mount({
+        sync: syncCtl,
+        toast: function (t) { if (KB.UI && KB.UI.toast) KB.UI.toast(t); }
+      });
+      if (!cloudCtl) setCloudAvail(false);
+    }
   }
 
   if (document.readyState === 'loading') {

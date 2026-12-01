@@ -429,6 +429,7 @@ body {
   align-items: center;
   justify-content: center;
   z-index: 6;
+  transition: opacity .3s ease, transform .3s cubic-bezier(.34, 1.56, .64, 1);
 }
 .clear-section.open { z-index: 40; }
 
@@ -549,9 +550,10 @@ body {
               0 0 12px 2px var(--home-clear-check-glow);
 }
 
-/* ================= 导入导出 · 蓝色同步钮 + 上下两球 =================
-   点「同步」上下各弹一球（上 导入 / 下 导出），再点收起两球。
-   花瓣展开时整组淡出并失效，两边不同时出现。 */
+/* ================= 导入导出 · 蓝色同步钮 + 三球 =================
+   点「同步」三球齐出：上 导入 / 下 导出 / 左侧 云端。
+   再点收起。花瓣展开时整组淡出并失效，两边不同时出现；
+   反向同理，本组展开时清除钮让位（见下方 :has 规则）。 */
 
 .sync-section {
   position: relative;
@@ -657,7 +659,7 @@ body {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(var(--home-sync-orb-dist)) scale(1);
-  transition-delay: .08s;
+  transition-delay: .06s;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -684,8 +686,45 @@ body {
   --osoft: var(--home-sync-export-soft);
 }
 
+/* 云端球：从左侧水平弹出，弹出后清除按钮让位（互斥同一套路） */
+.sync-section.open .sync-orb.cloud {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(calc(-1 * var(--home-sync-cloud-dist))) scale(1);
+  transition-delay: .12s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sync-section.open .sync-orb.cloud:hover {
+    transform: translateX(calc(-1 * var(--home-sync-cloud-dist))) scale(1.08);
+    box-shadow: 0 4px 14px var(--home-sync-orb-shadow-hover);
+  }
+}
+.sync-orb.cloud {
+  --oc: var(--home-sync-cloud-line);
+  --ocd: var(--home-sync-cloud-ink);
+  --osoft: var(--home-sync-cloud-soft);
+}
+
+/* 长按清除蓄力完成的脉冲反馈 */
+.clear-btn.lp-fire {
+  animation: clear-lp-pulse .45s ease;
+}
+@keyframes clear-lp-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(229, 79, 66, .35); }
+  100% { box-shadow: 0 0 0 16px rgba(229, 79, 66, 0); }
+}
+
 /* 花瓣展开时同步钮让位，避免两套展开元素打架 */
 .home-note:has(.clear-section.open) .sync-section {
+  opacity: var(--home-sync-dim);
+  transform: scale(.85);
+  pointer-events: none;
+  transition: opacity .3s ease, transform .3s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* 同步球展开且云端球在场时清除钮让位，与上条互为镜像。
+   无云端球（cloud-off）时左侧没有东西弹出，清除钮保持原样 */
+.home-note:has(.sync-section.open:not(.cloud-off)) .clear-section {
   opacity: var(--home-sync-dim);
   transform: scale(.85);
   pointer-events: none;
@@ -794,6 +833,7 @@ body {
     --home-clear-dist: 48px;
     --home-sync-orb-size: 36px;
     --home-sync-orb-dist: 48px;
+    --home-sync-cloud-dist: 50px;
   }
   .clear-btn { width: 40px; height: 40px; font-size: 10.5px; }
   .clear-btn.check-mode { font-size: 18px; }
@@ -834,6 +874,7 @@ body {
     --home-clear-dist: 43px;
     --home-sync-orb-size: 32px;
     --home-sync-orb-dist: 43px;
+    --home-sync-cloud-dist: 50px;
   }
   .petal-num { font-size: 7.5px; }
   .petal-ic { font-size: 10px; }

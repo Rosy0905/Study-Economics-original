@@ -18,7 +18,9 @@
 
     var shareImgBusy = false;
     var shareImgDataUrl = '';
+    var genCloudBusy = false;
     var SHARES_KEY = 'kb:eco:ai:shares';
+    var cloudShares = null;   /* 云端分享清单缓存：listShares() 的结果 */
 
     function localShares() {
       try {
@@ -40,8 +42,20 @@
       } catch (e) { return global.location.origin + global.location.pathname; }
     }
 
-    /* 带 #conv= 打开时还原分享对话，仅查看，不覆盖本地记录。 */
+    /* 云端短链的码：?s= 或 #s=，6~16 位小写字母数字 */
+    function cloudShareCode() {
+      var m = /[?&]s=([a-z0-9]{6,16})/.exec(global.location.search || '');
+      if (m) return m[1];
+      m = /(?:^|[#&])s=([a-z0-9]{6,16})/.exec(global.location.hash || '');
+      return m ? m[1] : null;
+    }
+
+    /* 带 #conv= 打开时还原分享对话，仅查看，不覆盖本地记录；
+       带 ?s=/#s= 打开时先置为分享视图，内容由云端按码异步取回。 */
     function loadSharedConv() {
+      var cs = cloudShareCode();
+      if (cs) return { history: null, shared: true, broken: false, cloudCode: cs };
+
       var m = /(?:^|[#&])conv=([^&]+)/.exec(global.location.hash || '');
       if (!m) return { history: null, shared: false, broken: false };
 
@@ -159,6 +173,70 @@
       });
     }
 
+    /* 云端短链：内容（含图片）打包写入云端，链接只带短码。
+       镜像域名直写，其它域名由镜像中转页代写。 */
+    function genCloudShare() {
+      if (genCloudBusy) return;
+      if (!KB.CloudShare || !KB.CloudShare.available) { util.toast('云端组件没有加载，暂时无法生成短链'); return; }
+      var picked = pickedMessages();
+      if (!picked.length) { util.toast('勾选状态已失效，请重新点选要分享的消息'); return; }
+      var enc = codec.encodeConvCloud(picked);
+      if (!enc) { util.toast('暂无可分享的内容'); return; }
+      var maxChars = (cfg.cloud && cfg.cloud.maxPayloadChars) || 12000000;
+      if (enc.length > maxChars) { util.toast('所选内容过大（含图片），请减少勾选'); return; }
+      var title = '';
+      for (var i = 0; i < picked.length; i++) {
+        if (picked[i].role === 'user') { title = String(picked[i].content || ''); break; }
+      }
+      title = title.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || '分享的对话';
+      genCloudBusy = true;
+      util.toast('正在写入云端…');
+      KB.CloudShare.createShortShare({ payload: enc, title: title, msgCount: picked.length })
+        .then(function (r) {
+          genCloudBusy = false;
+          if (!r || !r.ok) {
+            util.toast('云端写入失败：' + ((r && r.error) || '请稍后重试'));
+            return;
+          }
+          var url = KB.CloudShare.shortUrl(r.code);
+          var list = localShares();
+          list.unshift({ type: 'cloud', title: title, msgs: picked.length, time: Date.now(), url: url, code: r.code, key: r.key });
+          saveShares(list);
+          util.copy(url);
+          showShareLinkDialog(url);
+        });
+    }
+
+    /* 云端短链结果框：写库是异步的，复制那一下已不算真实点击手势，手机上容易静默失败；
+       链接摆进可选中文本框，复制按钮提供一次新点击保证成功 */
+    function showShareLinkDialog(url) {
+      var ov = document.createElement('div');
+      ov.className = 'ai-share-link-ov';
+      ov.innerHTML =
+        '<div class="ai-share-link-box">' +
+          '<div class="ai-share-choice-title">✅ 云端短链已生成</div>' +
+          '<div class="ai-share-choice-sub">已尝试自动复制；若粘贴为空，点下面按钮再复制一次</div>' +
+          '<div class="ai-share-link-url">' + escText(url) + '</div>' +
+          '<div class="ai-share-link-btns">' +
+            '<button type="button" class="ai-share-link-copy">复制链接</button>' +
+            '<button type="button" class="ai-share-link-done">完成</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(ov);
+      global.requestAnimationFrame(function () { ov.classList.add('show'); });
+      function close() {
+        ov.classList.remove('show');
+        setTimeout(function () { try { ov.remove(); } catch (e) {} }, 220);
+        exitSelectMode();
+        util.toast('已存入分享管理 ✅');
+      }
+      ov.querySelector('.ai-share-link-copy').addEventListener('click', function () {
+        util.copy(url, function () { util.toast('已复制 ✅'); });
+      });
+      ov.querySelector('.ai-share-link-done').addEventListener('click', close);
+      ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    }
+
     function fmtShareTime(t) {
       var d = new Date(t);
       var p = function (n) { return String(n).padStart(2, '0'); };
@@ -171,51 +249,166 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    /* 本机记录与云端清单合并后的完整列表（按时间倒序）。
+       云端有、本机没有的短链补一条 cloudOnly 记录，保证任何设备都能看到并删除。 */
+    function mergedShares() {
+      var locals = localShares();
+      var seen = {};
+      locals.forEach(function (it) { if (it.code) seen[it.code] = true; });
+      var out = locals.slice();
+      if (cloudShares && Array.isArray(cloudShares.data) && KB.CloudShare && KB.CloudShare.shortUrl) {
+        cloudShares.data.forEach(function (c) {
+          if (seen[c.code]) return;
+          out.push({
+            type: 'cloud', cloudOnly: true,
+            title: c.title || '分享的对话',
+            msgs: c.msg_count || 0,
+            time: Date.parse(c.created_at) || 0,
+            url: KB.CloudShare.shortUrl(c.code),
+            code: c.code
+          });
+        });
+      }
+      out.sort(function (a, b) { return (b.time || 0) - (a.time || 0); });
+      return out;
+    }
+
+    /* 合并行 → 本机记录下标；没有对应本机记录时返回 -1 */
+    function localIndexOf(item) {
+      var ls = localShares();
+      for (var i = 0; i < ls.length; i++) {
+        if (item.code ? ls[i].code === item.code : (ls[i].url === item.url && ls[i].time === item.time)) return i;
+      }
+      return -1;
+    }
+
     function renderShareList(box) {
-      var list = localShares();
+      var list = mergedShares();
       if (!list.length) {
         box.innerHTML = '<div class="ai-share-empty">还没有保存过分享链接。在对话里点分享生成一条，这里就会出现。</div>';
+        box.ondblclick = null;
+        box.onclick = null;
         return;
       }
       box.innerHTML = list.map(function (it, i) {
         return '<div class="ai-share-row" data-i="' + i + '">' +
-          '<div class="ai-share-info"><div class="ai-share-title">' + escText(it.title || '分享的对话') + '</div>' +
+          '<div class="ai-share-info"><div class="ai-share-title" title="双击修改标题">' + escText(it.title || '分享的对话') + '</div>' +
           '<div class="ai-share-meta">' + fmtShareTime(it.time) + ' · ' + it.msgs + ' 条' +
+          (it.code ? (it.cloudOnly ? ' · 云端（其他设备生成）' : ' · 云端短链') : '') +
           (it.chars ? ' · 链接 ' + it.chars + ' 字' : '') + '</div></div>' +
           '<div class="ai-share-acts"><button type="button" data-act="copy">复制</button>' +
           '<button type="button" data-act="del" class="danger">删除</button></div></div>';
       }).join('');
+      /* 双击标题就地改名：本机记录改本地，带短链码的行同时同步云端标题 */
+      box.ondblclick = function (e) {
+        var t = e.target && e.target.closest ? e.target.closest('.ai-share-title') : null;
+        if (!t) return;
+        var row = t.closest('.ai-share-row');
+        if (!row || row.querySelector('.ai-share-title-input')) return;
+        var idx = +row.getAttribute('data-i');
+        var item = list[idx];
+        if (!item) return;
+        var li = localIndexOf(item);
+        if (li < 0 && !item.code) return;
+        var done = false;
+        var inp = document.createElement('input');
+        inp.className = 'ai-share-title-input';
+        inp.maxLength = 60;
+        inp.value = li >= 0 ? (localShares()[li].title || '') : (item.title || '');
+        t.textContent = '';
+        t.appendChild(inp);
+        inp.focus();
+        inp.select();
+        function commit(save) {
+          if (done) return;
+          done = true;
+          var nv = save ? inp.value.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+          if (save && nv) {
+            if (li >= 0) {
+              var fresh = localShares();
+              if (fresh[li]) { fresh[li].title = nv; saveShares(fresh); }
+            }
+            if (item.code && KB.CloudShare && KB.CloudShare.available && KB.CloudShare.updateShareTitle) {
+              KB.CloudShare.updateShareTitle(item.code, nv).then(function (ok) {
+                if (ok && cloudShares && Array.isArray(cloudShares.data)) {
+                  cloudShares.data.forEach(function (c) { if (c.code === item.code) c.title = nv; });
+                } else if (!ok) {
+                  util.toast('云端标题同步失败，可稍后重试改名');
+                }
+                renderShareList(box);
+              });
+            }
+          }
+          renderShareList(box);
+        }
+        inp.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') { ev.preventDefault(); commit(true); }
+          else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); }
+        });
+        inp.addEventListener('blur', function () { commit(true); });
+        inp.addEventListener('click', function (ev) { ev.stopPropagation(); });
+      };
       box.onclick = function (e) {
         var btn = e.target && e.target.closest ? e.target.closest('button') : null;
         if (!btn) return;
         var row = btn.closest('.ai-share-row');
         if (!row) return;
         var idx = +row.getAttribute('data-i');
-        var listNow = localShares();
-        var item = listNow[idx];
+        var item = list[idx];
         if (!item) return;
         if (btn.getAttribute('data-act') === 'copy') {
           util.copy(item.url, function () { util.toast('分享链接已复制 ✅'); });
         } else if (btn.getAttribute('data-act') === 'del') {
+          var isCloud = !!item.code;
           if (!global.KB || !global.KB.UI || !global.KB.UI.confirm) {
             util.toast('确认组件没有加载，暂时无法删除');
             return;
           }
           global.KB.UI.confirm({
             title: '删除分享',
-            message: '只删除这台设备上的记录，链接本身仍然有效。确定吗？',
+            message: isCloud
+              ? '会删除云端内容，这条短链立刻失效，所有设备都不再显示。确定吗？'
+              : '只删除这台设备上的记录，链接本身仍然有效。确定吗？',
             okText: '删除', cancelText: '取消', danger: true
           }).then(function (ok) {
             if (!ok) return;
-            var fresh = localShares();
-            if (!fresh[idx]) return;
-            fresh.splice(idx, 1);
-            saveShares(fresh);
-            renderShareList(box);
-            util.toast('已从本机记录移除');
+            var del = isCloud
+              ? (KB.CloudShare && KB.CloudShare.available
+                ? KB.CloudShare.deleteShortShare(item.code, item.key) : Promise.resolve(false))
+              : Promise.resolve(true);
+            del.then(function (cloudOk) {
+              if (isCloud && !cloudOk) {
+                util.toast('云端删除失败，请稍后重试');
+                return;
+              }
+              /* 云端清单缓存与本机记录同步移除 */
+              if (isCloud && cloudShares && Array.isArray(cloudShares.data)) {
+                cloudShares.data = cloudShares.data.filter(function (c) { return c.code !== item.code; });
+              }
+              var li = localIndexOf(item);
+              if (li >= 0) {
+                var fresh = localShares();
+                if (fresh[li]) { fresh.splice(li, 1); saveShares(fresh); }
+              }
+              renderShareList(box);
+              util.toast(isCloud ? '已删除（含云端内容）' : '已从本机记录移除');
+            });
           });
         }
       };
+    }
+
+    /* 打开即渲染本机记录，云端清单异步拉回后合并重绘 */
+    function refreshShareList(box) {
+      renderShareList(box);
+      if (KB.CloudShare && KB.CloudShare.available && KB.CloudShare.listShares) {
+        KB.CloudShare.listShares().then(function (res) {
+          if (res && res.ok) {
+            cloudShares = res;
+            renderShareList(box);
+          }
+        });
+      }
     }
 
     function openShareManage() {
@@ -226,7 +419,7 @@
         mask.id = 'aiShareManageMask';
         mask.innerHTML = '<div class="ai-share-mgr">' +
           '<div class="ai-share-mgr-head"><h3>管理分享</h3>' +
-          '<p class="ai-share-mgr-sub">本机生成过的分享，链接永久有效，随数据备份一起导出。</p></div>' +
+          '<p class="ai-share-mgr-sub">云端清单全设备同步，可复制、改名、删除；双击标题改名。</p></div>' +
           '<div class="ai-share-mgr-list" id="aiShareMgrList"></div>' +
           '<div class="ai-share-mgr-foot"><button type="button" class="ai-share-mgr-close">关闭</button></div></div>';
         global.document.body.appendChild(mask);
@@ -234,7 +427,7 @@
         mask.addEventListener('click', function (e) { if (e.target === mask) mask.classList.remove('show'); });
       }
       mask.classList.add('show');
-      renderShareList(mask.querySelector('#aiShareMgrList'));
+      refreshShareList(mask.querySelector('#aiShareMgrList'));
     }
 
     function bindManageButton() {
@@ -254,17 +447,24 @@
       if (shareImgBusy) { util.toast('正在生成分享图片，请稍候…'); return; }
       var picked = pickedMessages();
       if (!picked.length) { util.toast('勾选状态已失效，请重新点选要分享的消息'); return; }
+      var cloudReady = KB.CloudShare && KB.CloudShare.available;
+      var cloudBtn = cloudReady
+        ? '<button type="button" class="ai-share-opt" data-mode="cloud">' +
+            '<span class="opt-txt"><span class="opt-tt">☁️云端短链</span><span class="opt-dd">内容存到云端生成短链，图片也能一起分享</span></span>' +
+          '</button>'
+        : '';
       var overlay = document.createElement('div');
       overlay.className = 'ai-share-choice-ov';
       overlay.innerHTML =
         '<div class="ai-share-choice-box">' +
           '<div class="ai-share-choice-title">生成分享</div>' +
           '<div class="ai-share-choice-sub">已选 ' + picked.length + ' 条对话，请选择分享方式：</div>' +
+          cloudBtn +
           '<button type="button" class="ai-share-opt" data-mode="link">' +
-            '<span class="opt-txt"><span class="opt-tt">🔗生成链接</span><span class="opt-dd">复制一条分享链接，对方打开即可查看所选对话（内容较长时链接也会较长）</span></span>' +
+            '<span class="opt-txt"><span class="opt-tt">🔗生成链接</span><span class="opt-dd">复制一条分享链接，对方打开即可查看所选对话</span></span>' +
           '</button>' +
           '<button type="button" class="ai-share-opt" data-mode="img">' +
-            '<span class="opt-txt"><span class="opt-tt">🖼️生成图片</span><span class="opt-dd">把所选对话渲染成一张图片，保存到相册或下载（适合内容较多时）</span></span>' +
+            '<span class="opt-txt"><span class="opt-tt">🖼️生成图片</span><span class="opt-dd">把所选对话渲染成一张图片，保存到相册或下载</span></span>' +
           '</button>' +
           '<button type="button" class="ai-share-choice-cancel">取消</button>' +
         '</div>';
@@ -278,7 +478,8 @@
         var opt = e.target && e.target.closest ? e.target.closest('.ai-share-opt') : null;
         if (opt && !opt.disabled) {
           closeChoice();
-          if (opt.dataset.mode === 'link') genShareLink();
+          if (opt.dataset.mode === 'cloud') genCloudShare();
+          else if (opt.dataset.mode === 'link') genShareLink();
           else generateShareImage();
           return;
         }

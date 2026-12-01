@@ -80,10 +80,49 @@
     }
   }
 
+  /* 云端短链版：内容整体进 JSON，图片随消息自带的数据一同打包（v4 格式） */
+  function encodeConvCloud(h) {
+    try {
+      var list = (h || []).filter(Boolean);
+      if (!list.length) return '';
+      var slim = list.map(function (m) {
+        var o = {
+          role: m.role,
+          content: stripCtrl(m.content || ''),
+          reasoning: m.reasoning ? stripCtrl(m.reasoning) : '',
+          thinkSeconds: m.thinkSeconds || 0
+        };
+        if (Array.isArray(m.sources) && m.sources.length) {
+          o.sources = m.sources.slice(0, 8).map(function (s) {
+            return { url: stripCtrl(s.url || ''), title: stripCtrl(s.title || '') };
+          });
+        }
+        if (Array.isArray(m.attachments) && m.attachments.length) {
+          var atts = m.attachments.filter(function (a) {
+            return a && a.type === 'image' && a.dataUrl;
+          }).map(function (a) {
+            return { type: 'image', dataUrl: a.dataUrl, w: a.w || 0, h: a.h || 0 };
+          });
+          if (atts.length) o.attachments = atts;
+        }
+        return o;
+      });
+      return packConv(String.fromCharCode(2) + '4' + JSON.stringify(slim) + String.fromCharCode(2));
+    } catch (e) {
+      console.error('[share] cloud encode error:', e);
+      return '';
+    }
+  }
+
   function decodeConv(s) {
     if (!s) return [];
     try {
       var u = unpackConv(s);
+      if (u.length > 2 && u.charCodeAt(0) === 2 && u.charAt(1) === '4' &&
+          u.charCodeAt(u.length - 1) === 2) {
+        var withAtt = JSON.parse(u.slice(2, u.length - 1));
+        if (Array.isArray(withAtt) && withAtt.length) return withAtt;
+      }
       if (u.length > 2 && u.charCodeAt(0) === 2 && u.charAt(1) === '3' &&
           u.charCodeAt(u.length - 1) === 2) {
         var withThink = JSON.parse(u.slice(2, u.length - 1));
@@ -119,6 +158,7 @@
     unpackConv: unpackConv,
     stripCtrl: stripCtrl,
     encodeConv: encodeConv,
+    encodeConvCloud: encodeConvCloud,
     decodeConv: decodeConv
   };
 })(window);

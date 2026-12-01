@@ -11,10 +11,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#E0D1EF">
 <title>南开经济学 · 知识库</title>
-<link rel="stylesheet" href="ui/tokens.css?v=20261113a">
+<link rel="stylesheet" href="ui/tokens.css?v=20261201q">
 <link rel="stylesheet" href="theme/tokens.css?v=20261113a">
-<link rel="stylesheet" href="ui/components.css?v=20261113a">
-<link rel="stylesheet" href="ui/home.css?v=20261116b">
+<link rel="stylesheet" href="ui/components.css?v=20261201o">
+<link rel="stylesheet" href="ui/home.css?v=20261201p">
 </head>
 <body class="page-home">
 <div class="home-wrap">
@@ -34,7 +34,7 @@
     <span class="mine-bar-txt"><b>我的卡片</b><i>自己整理与收藏的卡片</i></span>
     <span class="mine-bar-go">进入 →</span>
   </a>
-  <!-- 我的卡片通栏已静态化：原由 home.js 按 myCards 配置动态注入，现写死骨架，脚本未跑也能进入；module 形态由生成器改为网格卡时不输出此块 -->
+  <!-- 我的卡片通栏为静态骨架，脚本未运行也能进入；module 形态不输出此块 -->
 
   <!-- 学习进度条：清除数据与导入导出的入口由独立模块接入两端 -->
   <div class="home-note" id="noteBar">
@@ -55,7 +55,7 @@
       </button>
     </div>
 
-    <!-- 导入导出：点「同步」上下各弹一球（上 导入 / 下 导出） -->
+    <!-- 导入导出：点「同步」三球齐出（上 导入 / 下 导出 / 左侧 云端） -->
     <div class="sync-section" id="syncSection">
       <div class="sync-orb import" id="orbImport" title="导入数据（从 JSON 备份恢复）">
         <span class="orb-ic">📥</span>
@@ -64,6 +64,10 @@
       <div class="sync-orb export" id="orbExport" title="导出数据（保存为 JSON 文件）">
         <span class="orb-ic">📤</span>
         <span class="orb-tx">导出</span>
+      </div>
+      <div class="sync-orb cloud" id="orbCloud" title="云端备份（上传 / 恢复快照）">
+        <span class="orb-ic"><svg viewBox="0 -2 30 20" width="17" height="11.3" aria-hidden="true"><path d="M7 16h16a5 5 0 0 0 .8-9.9A7 7 0 0 0 10.2 4.5 5.5 5.5 0 0 0 7 16z" fill="var(--home-sync-cloud-ic)" stroke="var(--home-sync-cloud-ic-stroke)" stroke-width="1.3" stroke-linejoin="round"/></svg></span>
+        <span class="orb-tx">云端</span>
       </div>
       <button class="sync-btn" id="syncBtn" type="button">同步</button>
     </div>
@@ -124,7 +128,7 @@
     <p class="dlg-desc">勾选需要备份的内容</p>
     <div class="export-opts">
       <label class="exp-opt" id="optStudy">
-        <input type="checkbox" id="expStudy" checked disabled />
+        <input type="checkbox" id="expStudy" checked />
         <span class="exp-tick"></span>
         <span class="exp-txt">
           <b>学习数据</b>
@@ -168,6 +172,86 @@
 <!-- 导入用的文件选择器（确认弹层由 KB.UI.confirm 动态生成） -->
 <input type="file" id="importFile" accept=".json,application/json" style="display:none" />
 
+<!-- 云端备份面板：上传 / 恢复快照（快照列表由 backup-ui 渲染） -->
+<div class="dlg-overlay" id="cloudOverlay">
+  <div class="dlg-box cloud-box" role="dialog" aria-labelledby="cloudTitle">
+    <div class="dlg-icon"><svg viewBox="0 -2 30 20" width="36" height="24" aria-hidden="true"><path d="M7 16h16a5 5 0 0 0 .8-9.9A7 7 0 0 0 10.2 4.5 5.5 5.5 0 0 0 7 16z" fill="var(--home-sync-cloud-ic)" stroke="var(--home-sync-cloud-ic-stroke)" stroke-width="1.3" stroke-linejoin="round"/></svg></div>
+    <p class="dlg-title" id="cloudTitle">云端备份</p>
+    <p class="dlg-desc">备份存到云端，换设备也能找回；快照互不合并。</p>
+    <div class="cloud-actions">
+      <button class="cloud-act up" id="cloudUpBtn" type="button">
+        <span class="em">⬆️</span>
+        <span class="nm">上传备份</span>
+        <span class="sub">把本机数据存到云端</span>
+      </button>
+      <button class="cloud-act down" id="cloudDownBtn" type="button">
+        <span class="em">⬇️</span>
+        <span class="nm">从云端恢复</span>
+        <span class="sub">点下面任意一份快照</span>
+      </button>
+    </div>
+    <div class="cloud-snap-head">
+      <span>云端快照（自动保留最近 5 份）</span>
+      <span class="cloud-snap-meta" id="cloudSnapMeta"></span>
+    </div>
+    <div class="cloud-snap-list" id="cloudSnapList">
+      <div class="cloud-snap-empty">正在读取云端快照…</div>
+    </div>
+    <div class="dlg-btns">
+      <button class="cbtn cbtn-cancel" id="cloudCancel" type="button">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 上传备份到云端：勾选弹层（结构与导出弹层同款，勾选沿用 --export-*） -->
+<div class="dlg-overlay" id="cloudUploadOverlay">
+  <div class="dlg-box export-box cloudup-box" role="dialog" aria-labelledby="cloudUpTitle">
+    <div class="dlg-icon">⬆️</div>
+    <p class="dlg-title" id="cloudUpTitle">上传备份到云端</p>
+    <p class="dlg-desc">勾选需要备份的内容</p>
+    <div class="export-opts">
+      <label class="exp-opt" id="cOptStudy">
+        <input type="checkbox" id="cUpStudy" checked />
+        <span class="exp-tick"></span>
+        <span class="exp-txt">
+          <b>学习数据</b>
+          <i>收藏 / 笔记 / 编辑 / 学习进度</i>
+        </span>
+        <span class="exp-badge">必导</span>
+      </label>
+      <label class="exp-opt" id="cOptImages">
+        <input type="checkbox" id="cUpImages" checked />
+        <span class="exp-tick"></span>
+        <span class="exp-txt">
+          <b>笔记图片</b>
+          <i>取消勾选即只备份纯文字数据</i>
+        </span>
+      </label>
+      <label class="exp-opt" id="cOptConfig">
+        <input type="checkbox" id="cUpConfig" checked />
+        <span class="exp-tick"></span>
+        <span class="exp-txt">
+          <b>AI 配置</b>
+          <i>提示词 / 面板尺寸 / 卡片记忆（不含 API Key）</i>
+        </span>
+      </label>
+      <label class="exp-opt" id="cOptHistory">
+        <input type="checkbox" id="cUpHistory" checked />
+        <span class="exp-tick"></span>
+        <span class="exp-txt">
+          <b>AI 对话历史</b>
+          <i>体积最大，通常占 80% 以上</i>
+        </span>
+      </label>
+    </div>
+    <p class="export-size" id="cloudUpSize"></p>
+    <div class="dlg-btns">
+      <button class="cbtn cbtn-cancel" id="cloudUpCancel" type="button">取消</button>
+      <button class="cbtn cbtn-export" id="cloudUpOk" type="button">上传到云端</button>
+    </div>
+  </div>
+</div>
+
 <script src="palette.config.js?v=20261113a" defer></script>
 <script src="project.config.js?v=20261113a" defer></script>
 <script src="engine/render/common.js?v=20261113a" defer></script>
@@ -175,11 +259,15 @@
 <script src="engine/store.js?v=20261113a" defer></script>
 <script src="engine/blobstore.js?v=20261113a" defer></script>
 <script src="engine/tts.js?v=20261117a" defer></script>
-<script src="engine/clear/core.js?v=20261113a" defer></script>
+<script src="engine/clear/core.js?v=20261201n" defer></script>
 <script src="engine/clear/petal.js?v=20261113a" defer></script>
 <script src="engine/sync/wechat.js?v=20261113a" defer></script>
-<script src="engine/sync/core.js?v=20261113a" defer></script>
-<script src="engine/home.js?v=20261116a" defer></script>
+<script src="engine/sync/core.js?v=20261201p" defer></script>
+<script src="ai.config.js?v=20261201n" defer></script>
+<script src="engine/cloud/index.global.js?v=20261130a" defer></script>
+<script src="engine/cloud/cloud.js?v=20261201q" defer></script>
+<script src="engine/cloud/backup-ui.js?v=20261201p" defer></script>
+<script src="engine/home.js?v=20261201p" defer></script>
 <script>
 /* 离线与复访缓存：注册失败不影响页面本身 */
 if ('serviceWorker' in navigator) {

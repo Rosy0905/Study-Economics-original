@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>云端写入中转</title>
+</head>
+<body>
+<!-- 云端操作中转：接收来源页消息代写云端后自关，无界面。
+     支持两类协议：
+       eco-cloud-write       分享短链写入（旧协议，保持兼容）
+       eco-cloud-op          备份快照的写入/查询/删除（新协议，opId 配对） -->
+<script src="engine/cloud/index.global.js?v=20261201l"></script>
+<script src="ai.config.js?v=20261201l"></script>
+<script>
+/* 组件加载或脚本出错时立刻向来源页报错，避免来源页挂到超时 */
+window.onerror = function (m) {
+  try { (window.opener || window.parent).postMessage({ type: 'eco-cloud-result', ok: false, error: '中转页异常：' + m }, '*'); } catch (e) {}
+  setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+};
+</script>
+<script>
+(function () {
+  'use strict';
+  var C = (window.AI_CONFIG && window.AI_CONFIG.cloud) || null;
+  var target = window.opener || window.parent;
+
+  function reply(msg) {
+    try { target.postMessage(msg, '*'); } catch (e) {}
+  }
+
+  function fail(text) {
+    reply({ type: 'eco-cloud-result', ok: false, error: text });
+    setTimeout(function () { try { window.close(); } catch (e) {} }, 200);
+  }
+
+  if (!C || !window.WorkBuddyCloud || typeof window.WorkBuddyCloud.createWorkBuddyCloud !== 'function') {
+    fail('云端组件未加载');
+    return;
+  }
+
+  var cloud = window.WorkBuddyCloud.createWorkBuddyCloud({
+    endpoint: C.endpoint,
+    oauthRelayBaseUrl: C.oauthRelayBaseUrl,
+    publishableKey: C.publishableKey
+  });
+
+  function validCode(s) { return /^[a-z0-9]{6,16}$/.test(String(s || '')); }
+
+  /* utf-8 字节数，快照大小按字节校验（与云端表 CHECK 同口径） */
+  function utf8Bytes(str) {
+    var n = 0;
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+    }
+    return n;
+  }
+
+  /* ---------------- 旧协议：分享短链写入 ---------------- */
+
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || typeof d !== 'object') return;
+
+    if (d.type === 'eco-cloud-write') {
+      var src = d.row || {};
+      var row = {
+        code: validCode(src.code) ? src.code : '',
+        payload: String(src.payload || ''),
+        title: String(src.title || '').slice(0, 120),
+        msg_count: Math.max(0, Math.min(9999, +src.msg_count || 0)),
+        manage_key: /^[A-Za-z0-9]{16,64}$/.test(String(src.manage_key || '')) ? src.manage_key : ''
+      };
+      if (!row.code || !row.manage_key || !row.payload) {
+        fail('分享数据不完整');
+        return;
+      }
+      if (row.payload.length > (C.maxPayloadChars || 12000000)) {
+        fail('内容过大');
+        return;
+      }
+      cloud.database.from(C.table).insert(row).then(function (r) {
+        if (r && r.error) { fail(String(r.error.message || r.error)); return; }
+        reply({ type: 'eco-cloud-result', ok: true, code: row.code, key: row.manage_key });
+        setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      }).catch(function (err) {
+        fail(String((err && err.message) || err));
+      });
+      return;
+    }
+
+    /* ---------------- 新协议：备份快照操作 ----------------
+       只认四类操作，表名与字段在本页内写死，不透传任意查询 */
+    if (d.type === 'eco-cloud-op') {
+      handleOp(d);
+      return;
+    }
+  });
+
+  function opReply(opId, ok, data, error) {
+    reply({ type: 'eco-cloud-op-result', opId: opId, ok: ok, data: data, error: error });
+    if (!ok) {
+      setTimeout(function () { try { window.close(); } catch (e) {} }, 200);
+    }
+  }
+
+  function opFail(opId, text) {
+    opReply(opId, false, null, String(text || '云端操作失败'));
+  }
+
+  function handleOp(msg) {
+    var opId = String(msg.opId || '');
+    var op = msg.op || {};
+    if (!opId) return;
+
+    var backupTable = C.backupTable || 'cloud_snapshots';
+    var maxBytes = C.maxSnapshotBytes || 33000000;
+
+    if (op.kind === 'insertSnapshot') {
+      var src = op.row || {};
+      var payload = String(src.payload || '');
+      if (!payload) { opFail(opId, '备份内容为空'); return; }
+      if (utf8Bytes(payload) > maxBytes) { opFail(opId, '备份过大'); return; }
+      var row = {
+        payload: payload,
+        summary: String(src.summary || '').slice(0, 300),
+        byte_size: Math.max(0, Math.min(999999999, +src.byte_size || 0)),
+        device_key: /^[A-Za-z0-9]{16,64}$/.test(String(src.device_key || '')) ? src.device_key : ''
+      };
+      if (!row.device_key) { opFail(opId, '本机密钥缺失'); return; }
+      cloud.database.from(backupTable).insert(row).then(function (r) {
+        if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+        opReply(opId, true, { ok: true });
+        setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      }).catch(function (err) {
+        opFail(opId, (err && err.message) || err);
+      });
+      return;
+    }
+
+    if (op.kind === 'listSnapshots') {
+      cloud.database.from(backupTable)
+        .select('id,summary,byte_size,created_at')
+        .order('created_at', { ascending: false })
+        .limit(10)
+        .then(function (r) {
+          if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+          opReply(opId, true, r.data || []);
+          setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+        }).catch(function (err) {
+          opFail(opId, (err && err.message) || err);
+        });
+      return;
+    }
+
+    if (op.kind === 'fetchSnapshot') {
+      var id = Math.floor(+op.id);
+      if (!(id > 0)) { opFail(opId, '快照编号无效'); return; }
+      cloud.database.from(backupTable)
+        .select('payload,summary,byte_size,created_at')
+        .eq('id', id)
+        .maybeSingle()
+        .then(function (r) {
+          if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+          if (!r.data) { opFail(opId, '快照不存在或已被清理'); return; }
+          opReply(opId, true, r.data);
+          setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+        }).catch(function (err) {
+          opFail(opId, (err && err.message) || err);
+        });
+      return;
+    }
+
+    if (op.kind === 'fetchShare') {
+      var sc = validCode(op.code) ? op.code : '';
+      if (!sc) { opFail(opId, '链接无效'); return; }
+      cloud.database.from(C.table)
+        .select('payload,title,msg_count,created_at')
+        .eq('code', sc)
+        .maybeSingle()
+        .then(function (r) {
+          if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+          opReply(opId, true, r.data);
+          setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+        }).catch(function (err) {
+          opFail(opId, (err && err.message) || err);
+        });
+      return;
+    }
+
+    if (op.kind === 'pruneSnapshots') {
+      var keepN = Math.floor(+op.keep);
+      if (!(keepN > 0) || keepN > 50) keepN = 5;
+      cloud.database.rpc('prune_snapshots', { p_keep: keepN }).then(function (r) {
+        if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+        opReply(opId, true, { pruned: r.data });
+        setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      }).catch(function (err) {
+        opFail(opId, (err && err.message) || err);
+      });
+      return;
+    }
+
+    if (op.kind === 'listShares') {
+      cloud.database.rpc('list_shares', { p_limit: 60 }).then(function (r) {
+        if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+        opReply(opId, true, r.data || []);
+        setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      }).catch(function (err) {
+        opFail(opId, (err && err.message) || err);
+      });
+      return;
+    }
+
+    if (op.kind === 'updateShareTitle') {
+      var utCode = validCode(op.code) ? op.code : '';
+      var utTitle = String(op.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!utCode || !utTitle) { opFail(opId, '参数无效'); return; }
+      cloud.database.rpc('update_share_title', { p_code: utCode, p_title: utTitle }).then(function (r) {
+        if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+        opReply(opId, true, { updated: !!(r && r.data === true) });
+        setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      }).catch(function (err) {
+        opFail(opId, (err && err.message) || err);
+      });
+      return;
+    }
+
+    if (op.kind === 'deleteShare') {
+      var shCode = validCode(op.code) ? op.code : '';
+      if (!shCode) { opFail(opId, '链接无效'); return; }
+      cloud.database.rpc('delete_share', { p_code: shCode, p_key: String(op.key || '') }).then(function (r) {
+        if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+        opReply(opId, true, { deleted: !!(r && r.data === true) });
+        setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      }).catch(function (err) {
+        opFail(opId, (err && err.message) || err);
+      });
+      return;
+    }
+
+    if (op.kind === 'deleteSnapshot') {
+      var delId = Math.floor(+op.id);
+      var delKey = /^[A-Za-z0-9]{16,64}$/.test(String(op.key || '')) ? op.key : '';
+      if (!(delId > 0)) { opFail(opId, '快照编号无效'); return; }
+      if (!delKey) { opFail(opId, '本机密钥缺失'); return; }
+      cloud.database.rpc('delete_snapshot', { p_id: delId, p_key: delKey }).then(function (r) {
+        if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+        opReply(opId, true, { deleted: !!(r && r.data === true) });
+        setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      }).catch(function (err) {
+        opFail(opId, (err && err.message) || err);
+      });
+      return;
+    }
+
+    opFail(opId, '未知操作');
+  }
+
+  reply({ type: 'eco-cloud-ready' });
+})();
+</script>
+</body>
+</html>

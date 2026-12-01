@@ -80,6 +80,7 @@
       var btn = opt.btn;
       var orbImport = opt.orbImport;
       var orbExport = opt.orbExport;
+      var orbCloud = opt.orbCloud;
       var fileInput = opt.fileInput;
       if (!section || !btn) return null;
 
@@ -161,6 +162,8 @@
       /* ---------------- 导出 ---------------- */
 
       var expOverlay = opt.exportOverlay;
+      var expStudy = opt.exportStudy;
+      var optStudy = opt.optStudy;
       var expImages = opt.exportImages;
       var expSize = opt.exportSize;
       var expOk = opt.exportOk;
@@ -255,13 +258,18 @@
         return n;
       }
 
-      /* 按勾选筛出这次真写进文件的那部分 */
-      function pickData(data) {
-        var useCfg = !expConfig || expConfig.checked;
-        var useHis = !expHistory || expHistory.checked;
+      /* 按勾选筛出这次真写进文件的那部分。
+         opts: { study, images, config, history }，显式传入时用传入值，
+         不传（导出弹窗路径）则读弹窗勾选框。 */
+      function pickData(data, opts) {
+        var o = opts || {};
+        var useStudy = (o.study !== undefined) ? !!o.study : (!expStudy || expStudy.checked);
+        var useCfg = (o.config !== undefined) ? !!o.config : (!expConfig || expConfig.checked);
+        var useHis = (o.history !== undefined) ? !!o.history : (!expHistory || expHistory.checked);
         var out = {};
         Object.keys(data || {}).forEach(function (k) {
           var b = bucketOf(k);
+          if (b === 'study' && !useStudy) return;
           if (b === 'aiConfig' && !useCfg) return;
           if (b === 'aiHistory' && !useHis) return;
           out[k] = data[k];
@@ -280,6 +288,7 @@
 
       function syncAiOptions() {
         var n = bucketCounts(exportData || pruneShells(collectLocal()));
+        setOptEnabled(optStudy, expStudy, n.study);
         setOptEnabled(optConfig, expConfig, n.aiConfig);
         setOptEnabled(optHistory, expHistory, n.aiHistory);
       }
@@ -304,20 +313,28 @@
         loadImages();
       }
 
-      function loadImages() {
-        if (!KB.Blobs || !KB.Blobs.ready) { imgState = 'off'; syncImageOption(); refreshSize(); return; }
-        KB.Blobs.ready().then(function (usable) {
-          if (!usable) { imgState = 'off'; syncImageOption(); refreshSize(); return; }
+      /* 图床就绪后把本项目引用到的图读进 imgEntries（无 UI 副作用，
+         导出弹窗与云端上传共用） */
+      function ensureImagesAsync() {
+        if (imgState === 'ok' || imgState === 'off') return Promise.resolve();
+        if (!KB.Blobs || !KB.Blobs.ready) { imgState = 'off'; return Promise.resolve(); }
+        return KB.Blobs.ready().then(function (usable) {
+          if (!usable) { imgState = 'off'; return; }
           return KB.Blobs.entries().then(function (list) {
             /* 只留本项目笔记引用到的图：别的项目、以及没人引用的孤儿图都不进备份 */
             var refs = refIdsOf(exportData || collectLocal());
             imgEntries = (list || []).filter(function (it) { return refs[it.id]; });
             imgState = 'ok';
-            syncImageOption();
-            refreshSize();
           });
         }).catch(function () {
           imgState = 'off';
+        });
+      }
+
+      function loadImages() {
+        imgEntries = null;
+        imgState = 'loading';
+        ensureImagesAsync().then(function () {
           syncImageOption();
           refreshSize();
         });
@@ -354,15 +371,28 @@
           bytes += Math.round(imgBytes * 1.37);
         }
 
-        /* 8MB 以上给体积一行标红，避免微信分段导出时才发现太胖 */
-        var heavy = bytes > 8 * 1024 * 1024;
         expSize.innerHTML = '预计文件大小约 <b>' + esc(fmtBytes(bytes)) + '</b>';
-        expSize.classList.toggle('over', heavy);
       }
 
       if (expImages) expImages.addEventListener('change', refreshSize);
       if (expConfig) expConfig.addEventListener('change', refreshSize);
       if (expHistory) expHistory.addEventListener('change', refreshSize);
+
+      /* 云端上传弹窗的体积预估，算法与 refreshSize 一致但不碰 DOM */
+      function estimateBytes(opts) {
+        var data = exportData || pruneShells(collectLocal());
+        var picked = pickData(data, opts || {});
+        var bytes = 0;
+        Object.keys(picked).forEach(function (k) {
+          bytes += roughBytes(k) + roughBytes(picked[k]);
+        });
+        if ((opts && opts.images !== false) && imgState !== 'loading' && imgState !== 'off') {
+          var imgBytes = 0;
+          (imgEntries || []).forEach(function (it) { imgBytes += (it.blob && it.blob.size) || 0; });
+          bytes += Math.round(imgBytes * 1.37);
+        }
+        return bytes;
+      }
 
       function exportName() {
         var d = new Date();
@@ -371,22 +401,27 @@
           '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + '.json';
       }
 
-      function doExport() {
-        var data = pickData(pruneShells(collectLocal()));
+      /* 组一份完整备份 payload（本机下载与云端上传共用同一结构与编码）。
+         opts: { images, config, history } 缺省视为勾选。
+         返回 Promise<payload>，结构见文件头注释（version 2）。 */
+      function buildPayload(opts) {
+        var o = opts || {};
+        var data = pickData(pruneShells(collectLocal()), o);
         /* AI 配置里的 API Key 属本机凭据，不写进备份文件。 */
         Object.keys(data).forEach(function (k) {
           if (!/:ai:cfg$/.test(k)) return;
           try {
-            var o = JSON.parse(data[k]);
-            if (o && Object.prototype.hasOwnProperty.call(o, 'key')) {
-              delete o.key;
-              data[k] = JSON.stringify(o);
+            var obj = JSON.parse(data[k]);
+            if (obj && Object.prototype.hasOwnProperty.call(obj, 'key')) {
+              delete obj.key;
+              data[k] = JSON.stringify(obj);
             }
           } catch (e) {}
         });
         var keys = Object.keys(data);
+        if (!keys.length) throw new Error('请至少勾选一类有数据的内容');
         var counts = bucketCounts(data);
-        var want = !expImages || expImages.checked;
+        var want = o.images !== false;
         var refsNow = refIdsOf(data);
         var refCount = Object.keys(refsNow).length;
 
@@ -403,9 +438,9 @@
           blobs: null
         };
 
-        var chain;
         /* 排除掉的那类数据里引用的图也不该进备份，这里按最终数据再筛一次 */
         var pool = (imgEntries || []).filter(function (it) { return refsNow[it.id]; });
+        var chain;
         if (want && imgState === 'ok' && pool.length) {
           chain = Promise.all(pool.map(function (it) {
             return blobToB64(it.blob).then(function (b64) {
@@ -420,27 +455,42 @@
           chain = Promise.resolve();
         }
 
-        chain.then(function () {
+        return chain.then(function () {
           /* 正文引用的图比实际带走的少就算不完整；库里早已没有的图也要计入，
              否则备份会自称完整、导入端也不会提醒 */
           var got = payload.blobs ? payload.blobs.length : 0;
-          var wantImg = want || imgState === 'off';   /* 图床不可用是勾选被强制取消，仍算想带 */
+          var wantImg = want || imgState === 'off';
           payload.incomplete = wantImg && refCount > 0 && (imgState === 'off' || got < refCount);
 
-          /* 备份文件里的说明按实际勾选写，导入端的摘要靠它说话 */
-          var bits = ['学习数据 ' + counts.study + ' 条'];
+          /* 备份说明与导入面板同口径同顺序：数据 → 图片 → 配置 → 历史，有的才写 */
+          var bits = [];
+          if (counts.study) bits.push('学习数据 ' + counts.study + ' 条');
+          if (payload.blobs && payload.blobs.length) bits.push('笔记图片 ' + payload.blobs.length + ' 张');
           if (counts.aiConfig) bits.push('AI 配置 ' + counts.aiConfig + ' 条');
-          if (counts.aiHistory) bits.push('对话历史 ' + counts.aiHistory + ' 条');
-          if (payload.blobs && payload.blobs.length) bits.push('图片 ' + payload.blobs.length + ' 张');
-          else if (payload.incomplete) bits.push('图片读取失败，本次不含图片');
-          else bits.push('纯文字版，不含图片');
+          if (counts.aiHistory) bits.push('AI 对话历史 ' + counts.aiHistory + ' 条');
           payload.note = bits.join('、');
-          if (payload.incomplete) payload.note += '（备份不完整）';
+          return payload;
+        });
+      }
 
-          var saved = '导出成功！' + keys.length + ' 条记录已保存';
+      /* 导出弹窗的当前勾选状态 */
+      function currentOpts() {
+        return {
+          study: !expStudy || expStudy.checked,
+          images: !expImages || expImages.checked,
+          config: !expConfig || expConfig.checked,
+          history: !expHistory || expHistory.checked
+        };
+      }
+
+      function doExport() {
+        buildPayload(currentOpts()).then(function (payload) {
+          var saved = '导出成功！' + payload.count + ' 条记录已保存';
           if (payload.incomplete) saved += '（不含图片）';
           else if (payload.blobs && payload.blobs.length) saved += '，含 ' + payload.blobs.length + ' 张图片';
           if (download(JSON.stringify(payload))) toast(saved);
+        }).catch(function (err) {
+          toast(String((err && err.message) || err) || '导出失败');
         });
       }
 
@@ -496,6 +546,16 @@
         orbExport.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
       }
 
+      /* 云端球：收起本组后交给主页的云端备份面板（onCloud 由 home.js 接线） */
+      if (orbCloud) {
+        orbCloud.addEventListener('click', function (e) {
+          e.stopPropagation();
+          closeSync();
+          if (opt.onCloud) opt.onCloud();
+        });
+        orbCloud.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      }
+
       /* ---------------- 导入 ---------------- */
 
       function validate(obj) {
@@ -522,12 +582,16 @@
         });
         var names = [];
         var hasProgress = false;
+        var seenIds = {};
         keys.forEach(function (k) {
           var rest = k.slice(base.length);
           var id = rest.split(':')[0];
           if (id === 'home') { hasProgress = true; return; }
-          var t = byId[id];
-          if (t && names.indexOf(t) < 0) names.push(t);
+          if (byId[id]) seenIds[id] = true;
+        });
+        /* 展示顺序跟配置走（1、2、3…），不跟备份文件里的键序 */
+        mods.forEach(function (m) {
+          if (m.id && seenIds[m.id]) names.push(byId[m.id]);
         });
 
         /* 我的卡片与学习进度是单独在说明里点名的两类 */
@@ -602,6 +666,28 @@
         return msg;
       }
 
+      /* 校验 → 确认弹层 → 覆盖导入。文件导入与云端恢复共用。
+         返回 Promise<boolean>：确认通过且导入流程启动为 true。 */
+      function importObject(obj) {
+        var p = validate(obj);
+        if (p.error) { toast(p.error); return Promise.resolve(false); }
+
+        var ask = (KB.UI && KB.UI.confirm)
+          ? KB.UI.confirm
+          : function (o) { return Promise.resolve(global.confirm(o.message)); };
+
+        return Promise.resolve(ask({
+          title: '导入数据',
+          message: buildMessage(p),
+          okText: '导入',
+          wide: true
+        })).then(function (ok) {
+          if (!ok) return false;
+          doImport(p);
+          return true;
+        });
+      }
+
       function handleFile(file) {
         if (!file) return;
         var fr = new global.FileReader();
@@ -609,23 +695,7 @@
           var obj = null;
           try { obj = JSON.parse(ev.target.result); }
           catch (e) { toast('导入失败：文件不是有效的 JSON'); return; }
-
-          var p = validate(obj);
-          if (p.error) { toast(p.error); return; }
-
-          var ask = (KB.UI && KB.UI.confirm)
-            ? KB.UI.confirm
-            : function (o) { return Promise.resolve(global.confirm(o.message)); };
-
-          Promise.resolve(ask({
-            title: '导入数据',
-            message: buildMessage(p),
-            okText: '导入',
-            wide: true
-          })).then(function (ok) {
-            if (!ok) return;
-            doImport(p);
-          });
+          importObject(obj);
         };
         fr.onerror = function () { toast('导入失败：文件读取错误'); };
         fr.readAsText(file, 'utf-8');
@@ -734,10 +804,32 @@
         });
       }
 
+      /* 云端备份面板要用到的能力：备数据、读图索引、估体积、组 payload、
+         走同一条导入确认链。全部走回调，面板不直接碰内部状态 */
+      function cloudPrepare() {
+        exportData = pruneShells(collectLocal());
+        imgEntries = null;
+        imgState = 'loading';
+        return ensureImagesAsync().then(function () {
+          return {
+            counts: bucketCounts(exportData),
+            total: Object.keys(exportData).length,
+            estimate: function (o) { return estimateBytes(o); },
+            imagesState: function () { return imgState; },
+            imagesCount: function () { return (imgEntries || []).length; }
+          };
+        });
+      }
+
       return {
         open: openSync,
         close: closeSync,
-        exportNow: showExport
+        exportNow: showExport,
+        cloud: {
+          prepare: cloudPrepare,
+          build: function (opts) { return buildPayload(opts); },
+          importObject: importObject
+        }
       };
     }
   };

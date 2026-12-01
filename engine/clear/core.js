@@ -184,8 +184,104 @@
         if (KB.Store && KB.Store.bumpEpoch) KB.Store.bumpEpoch();
       }
 
+      /* ---------- 长按一键清空 ----------
+         按住 0.6 秒触发，与单击展开选择器互不干扰；
+         只清数据，保留 AI 配置与云端删除密钥，确认后刷新页面。 */
+      var KEEP_KEY_RE = /:ai:cfg$/;
+      var KEEP_KEYS = ['eco_cloud_device_key_v1', 'ai_cards_last_cfg'];
+
+      function askWipeAll() {
+        var ask = (KB.UI && KB.UI.confirm)
+          ? KB.UI.confirm
+          : function (o) { return Promise.resolve(global.confirm(o.message)); };
+        Promise.resolve(ask({
+          title: '一键清除站点数据',
+          message: '将清除**全部学习数据、卡片、图片库与 AI 对话历史**，只保留 AI 配置和云端删除密钥。\n\n清除后无法恢复，确定继续吗？',
+          okText: '全部清除',
+          danger: true
+        })).then(function (ok) { if (ok) wipeAll(); });
+      }
+
+      function wipeAll() {
+        function keep(k) { return KEEP_KEY_RE.test(k) || KEEP_KEYS.indexOf(k) !== -1; }
+
+        /* 保留清单的值先抄下来：Store 的前缀清除会连 AI 配置一起删，之后要写回 */
+        var keepVals = {};
+        try {
+          var ls0 = global.localStorage;
+          for (var i = 0; i < ls0.length; i++) {
+            var k0 = ls0.key(i);
+            if (k0 && keep(k0)) keepVals[k0] = ls0.getItem(k0);
+          }
+        } catch (e) {}
+
+        /* 库与镜像：store 管的键（含内容类的 IDB）按前缀一次清掉 */
+        if (KB.Store && KB.Store.removeByPrefix) {
+          try { KB.Store.removeByPrefix(['kb:']); } catch (e2) {}
+        }
+
+        /* 剩下不属于 store 管的键（分享记录等）逐个删，保留清单除外 */
+        try {
+          var ls = global.localStorage;
+          for (var m = ls.length - 1; m >= 0; m--) {
+            var k = ls.key(m);
+            if (k && !keep(k)) ls.removeItem(k);
+          }
+        } catch (e3) {}
+
+        /* 保留清单写回 */
+        Object.keys(keepVals).forEach(function (k4) {
+          try { global.localStorage.setItem(k4, keepVals[k4]); } catch (e5) {}
+        });
+
+        try { global.sessionStorage.clear(); } catch (e6) {}
+        if (KB.Store && KB.Store.bumpEpoch) { try { KB.Store.bumpEpoch(); } catch (e7) {} }
+
+        /* 图片库逐条清空，走同一连接最稳 */
+        var reloaded = false;
+        function goReload() {
+          if (reloaded) return;
+          reloaded = true;
+          global.location.reload();
+        }
+        var blobsDone = false;
+        if (KB.Blobs && KB.Blobs.ready && KB.Blobs.entries && KB.Blobs.del) {
+          KB.Blobs.ready().then(function (ok) {
+            if (!ok) return;
+            return KB.Blobs.entries().then(function (list) {
+              (list || []).forEach(function (it) { KB.Blobs.del(it.id); });
+            });
+          }).catch(function () {}).then(function () {
+            blobsDone = true;
+            goReload();
+          });
+        }
+        global.setTimeout(function () { if (!blobsDone) goReload(); }, 1200);
+      }
+
+      var lpTimer = null;
+      var lpFired = false;
+      function cancelLp() { if (lpTimer) { global.clearTimeout(lpTimer); lpTimer = null; } }
+      btn.addEventListener('pointerdown', function (e) {
+        if (e.button && e.button !== 0) return;
+        lpFired = false;
+        cancelLp();
+        lpTimer = global.setTimeout(function () {
+          lpTimer = null;
+          lpFired = true;
+          if (isOpen) resetAll();
+          btn.classList.add('lp-fire');
+          global.setTimeout(function () { btn.classList.remove('lp-fire'); }, 450);
+          askWipeAll();
+        }, 600);
+      });
+      btn.addEventListener('pointerup', cancelLp);
+      btn.addEventListener('pointerleave', cancelLp);
+      btn.addEventListener('pointercancel', cancelLp);
+
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
+        if (lpFired) return;
         if (!isOpen) {
           isOpen = true;
           section.classList.add('open');
