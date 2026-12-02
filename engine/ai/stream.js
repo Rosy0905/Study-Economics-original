@@ -170,7 +170,8 @@
         st.thinkEl.classList.add('done');
       }
 
-      if (st.shown.length < st.target.length) {
+      /* 后台时不会逐字绘制，气泡里还是旧内容，收官要把最终文本重画一遍 */
+      if (st.shown.length !== st.target.length || document.hidden) {
         st.shown = st.target;
         st.bodyEl.innerHTML = A.markdown.renderMD(st.shown);
       }

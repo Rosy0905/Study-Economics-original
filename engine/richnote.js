@@ -607,40 +607,22 @@
             if (tb) tb.__delTable = tableAtCaret();
         }, { passive: true });
 
-        /* 把选区涉及的 h1~h6 降为 p，保留子节点与选区位置 */
+        /* 把选区涉及的 h1~h6 降为 p。
+           用手搭节点（搬子节点再 replaceChild）会打散选区、也进不了撤销栈，
+           交给 formatBlock：光标和 Ctrl+Z 都由浏览器自己维护 */
         function demoteHeadings(ed) {
             var sel = window.getSelection();
             if (!sel || !sel.rangeCount) return;
             var range = sel.getRangeAt(0);
             var heads = ed.querySelectorAll('h1,h2,h3,h4,h5,h6');
             if (!heads.length) return;
-            var targets = [];
+            var hit = false;
             Array.prototype.forEach.call(heads, function (h) {
-                var hit = false;
+                if (hit) return;
                 try { hit = range.intersectsNode ? range.intersectsNode(h) : false; } catch (x) {}
-                if (hit) targets.push(h);
             });
-            if (!targets.length) return;
-            var sc = range.startContainer, so = range.startOffset;
-            var ec = range.endContainer, eo = range.endOffset;
-            var moved = false;
-            targets.forEach(function (h) {
-                var p = document.createElement('p');
-                while (h.firstChild) p.appendChild(h.firstChild);
-                if (sc === h) { sc = p; moved = true; }
-                if (ec === h) { ec = p; moved = true; }
-                if (h.parentNode) h.parentNode.replaceChild(p, h);
-            });
-            /* 选区端点落在标题元素上时改指新段落 */
-            if (moved) {
-                try {
-                    var r2 = document.createRange();
-                    r2.setStart(sc, so);
-                    r2.setEnd(ec, eo);
-                    sel.removeAllRanges();
-                    sel.addRange(r2);
-                } catch (x) {}
-            }
+            if (!hit) return;
+            try { document.execCommand('formatBlock', false, '<p>'); } catch (e) {}
         }
 
         /* 正文行首退格并入前置空标题时，只删空标题、保留正文样式 */
@@ -683,17 +665,9 @@
         if ((head.textContent || '').trim()) return false;
         if (head.querySelector('img')) return false;
         e.preventDefault();
-        var p = document.createElement('p');
-        while (head.firstChild) p.appendChild(head.firstChild);
-        if (!p.firstChild) p.appendChild(document.createElement('br'));
-        if (head.parentNode) head.parentNode.replaceChild(p, head);
-        try {
-            var r = document.createRange();
-            r.setStart(p, 0);
-            r.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(r);
-        } catch (x) {}
+        /* 交给 formatBlock 降级，光标与 Ctrl+Z 由浏览器维护；
+           手搭节点会让这一步撤不回来 */
+        try { document.execCommand('formatBlock', false, '<p>'); } catch (x) {}
         return true;
     }
 

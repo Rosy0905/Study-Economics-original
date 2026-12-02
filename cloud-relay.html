@@ -9,8 +9,8 @@
      支持两类协议：
        eco-cloud-write       分享短链写入
        eco-cloud-op          备份快照的写入、查询、删除（opId 配对） -->
-<script src="engine/cloud/index.global.js?v=20261201ac"></script>
-<script src="ai.config.js?v=20261201ac"></script>
+<script src="engine/cloud/index.global.js?v=20261202h"></script>
+<script src="ai.config.js?v=20261202h"></script>
 <script>
 /* 组件加载或脚本出错时立刻向来源页报错，避免来源页挂到超时 */
 window.onerror = function (m) {
@@ -33,10 +33,28 @@ window.onerror = function (m) {
     setTimeout(function () { try { window.close(); } catch (e) {} }, 200);
   }
 
+  function closeSoon(ms) {
+    setTimeout(function () { try { window.close(); } catch (e) {} }, ms || 200);
+  }
+
   if (!C || !window.WorkBuddyCloud || typeof window.WorkBuddyCloud.createWorkBuddyCloud !== 'function') {
     fail('云端组件未加载');
     return;
   }
+
+  /* 打开后一直等不到操作（来源页刷新、弹窗被丢下）就自己收掉，不留孤儿窗 */
+  var idleTimer = setTimeout(function () {
+    if (window.__gotOp) return;
+    try { window.close(); } catch (e) {}
+  }, 8000);
+
+  /* 来源页已经关掉时没人会来发操作，直接收窗 */
+  var orphanTimer = setInterval(function () {
+    if (window.__gotOp) { clearInterval(orphanTimer); return; }
+    try {
+      if (!window.opener || window.opener.closed) { clearInterval(orphanTimer); window.close(); }
+    } catch (e) {}
+  }, 2000);
 
   var cloud = window.WorkBuddyCloud.createWorkBuddyCloud({
     endpoint: C.endpoint,
@@ -98,10 +116,9 @@ window.onerror = function (m) {
   });
 
   function opReply(opId, ok, data, error) {
+    clearTimeout(window.__opTimer);
     reply({ type: 'eco-cloud-op-result', opId: opId, ok: ok, data: data, error: error });
-    if (!ok) {
-      setTimeout(function () { try { window.close(); } catch (e) {} }, 200);
-    }
+    if (!ok) closeSoon(200);
   }
 
   function opFail(opId, text) {
@@ -112,6 +129,16 @@ window.onerror = function (m) {
     var opId = String(msg.opId || '');
     var op = msg.op || {};
     if (!opId) return;
+    window.__gotOp = true;
+    clearTimeout(idleTimer);
+    clearInterval(orphanTimer);
+
+    /* 云函数卡住时自己收尾，别让窗口一直挂着等来源页超时 */
+    clearTimeout(window.__opTimer);
+    window.__opTimer = setTimeout(function () {
+      opFail(opId, '云端响应超时，请重试');
+      closeSoon(200);
+    }, 45000);
 
     /* 通用 RPC 透传：每种操作对应一个强制验码的云端函数，参数校验在服务端 */
     var RPC_KINDS = {
@@ -139,8 +166,17 @@ window.onerror = function (m) {
 
     cloud.database.rpc(fn, args).then(function (r) {
       if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
+      /* 上传成功后顺手清掉超出保留份数的旧快照，省得来源页为这件事再开一次窗口 */
+      if (fn === 'snap_upload' && args.p_code) {
+        var prune = cloud.database.rpc('snap_prune', { p_code: args.p_code, p_keep: 5 }).catch(function () {});
+        Promise.race([prune, new Promise(function (done) { setTimeout(done, 3000); })]).then(function () {
+          opReply(opId, true, r && 'data' in r ? r.data : r);
+          closeSoon(200);
+        });
+        return;
+      }
       opReply(opId, true, r && 'data' in r ? r.data : r);
-      setTimeout(function () { try { window.close(); } catch (e2) {} }, 200);
+      closeSoon(200);
     }).catch(function (err) {
       opFail(opId, (err && err.message) || err);
     });

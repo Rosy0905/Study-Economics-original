@@ -182,7 +182,7 @@ window.AI_CONFIG = {
     table: 'ai_shares',
     relayPage: 'cloud-relay.html',
     maxPayloadChars: 12000000,
-    writeTimeout: 60000,
+    writeTimeout: 20000,
     backupTable: 'cloud_snapshots',
     maxSnapshotBytes: 33000000
   },

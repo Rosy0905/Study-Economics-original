@@ -140,11 +140,25 @@
 
     /* 通用云端操作中转：备份的写入/查询/删除也走同一张中转页。
        消息协议：eco-cloud-op → eco-cloud-op-result（带 opId 配对） */
-    var OP_TIMEOUT = cfg.writeTimeout || 60000;
+    var OP_TIMEOUT = cfg.writeTimeout || 20000;
+    var READY_TIMEOUT = 8000;
+    /* 中转页本身的 URL 不带版本号，浏览器会把旧 HTML 缓存住；
+       这里沿用本脚本的引用版本给它做缓存区分，升级后自动失效旧页面 */
+    var RELAY_BUILD = (function () {
+      var el = document.currentScript;
+      if (!el || !el.src) {
+        var all = document.getElementsByTagName('script');
+        for (var i = 0; i < all.length; i++) {
+          if (/cloud\/cloud\.js/i.test(all[i].src || '')) { el = all[i]; break; }
+        }
+      }
+      var m = el && el.src ? el.src.match(/[?&]v=([0-9a-z]+)/i) : null;
+      return m ? m[1] : '0';
+    })();
 
     function relayOp(op) {
       return new Promise(function (resolve) {
-        var relayUrl = cfg.shareOrigin + '/' + cfg.relayPage + '?' + cfg.shareCodeParam;
+        var relayUrl = cfg.shareOrigin + '/' + cfg.relayPage + '?' + cfg.shareCodeParam + '&v=' + RELAY_BUILD;
         var winName = 'eco_cloud_relay_' + Date.now().toString(36);
         var win = null;
         try { win = global.open(relayUrl, winName, 'width=420,height=320'); } catch (e) {}
@@ -158,10 +172,20 @@
           try { win.close(); } catch (e) {}
           resolve({ ok: false, error: '云端操作超时，请检查网络后重试' });
         }, OP_TIMEOUT);
+        /* 中转页被挡、加载失败或迟迟不回话时提前收尾，不把白窗挂到超时 */
+        var readyTimer = global.setTimeout(function () {
+          if (done) return;
+          done = true;
+          global.clearTimeout(timer);
+          global.removeEventListener('message', onMsg);
+          try { win.close(); } catch (e) {}
+          resolve({ ok: false, error: '中转页没有响应，请稍后重试' });
+        }, READY_TIMEOUT);
         function onMsg(e) {
           var d = e.data;
           if (!d || typeof d !== 'object') return;
           if (d.type === 'eco-cloud-ready') {
+            global.clearTimeout(readyTimer);
             try { win.postMessage({ type: 'eco-cloud-op', opId: opId, op: op }, '*'); } catch (e2) {}
             return;
           }
@@ -169,6 +193,7 @@
           if (d.type === 'eco-cloud-result' && d.ok === false) {
             done = true;
             global.clearTimeout(timer);
+            global.clearTimeout(readyTimer);
             global.removeEventListener('message', onMsg);
             try { win.close(); } catch (e2) {}
             resolve({ ok: false, error: String(d.error || '云端操作失败') });
@@ -177,6 +202,7 @@
           if (d.type !== 'eco-cloud-op-result' || d.opId !== opId) return;
           done = true;
           global.clearTimeout(timer);
+          global.clearTimeout(readyTimer);
           global.removeEventListener('message', onMsg);
           try { win.close(); } catch (e2) {}
           if (d.ok) resolve({ ok: true, data: d.data });
@@ -368,7 +394,8 @@
       }
       return task.then(function (res) {
         if (!res.ok) return res;
-        pruneSnapshots();
+        /* 走中转时由中转页顺手修剪，避免再开第二个窗口 */
+        if (!useRelay()) pruneSnapshots();
         return { ok: true, bytes: bytes };
       });
     }
