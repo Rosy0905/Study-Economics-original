@@ -260,6 +260,48 @@
     var KEEP_STYLE = /^(width|height|max-width|min-width)$/i;
     var KEEP_ATTR = /^(src|href|alt|width|height|colspan|rowspan|target|rel)$/i;
 
+    /* 复制自渲染结果的公式：KaTeX 把同一公式排了两份（MathML 与视觉层），
+       复制出来的文本会重复三遍，外层几十个 span 也没有用途。
+       剥 class 之后再也认不出是公式，只能在这里按原始 TeX 换回 $...$ 源码。 */
+    function mathSourceOf(el) {
+        var tex = el.getAttribute('data-tex');
+        if (tex) return { tex: tex, disp: el.getAttribute('data-disp') === '1' };
+        var ann = el.querySelector('annotation[encoding="application/x-tex"]');
+        if (!ann) return null;
+        return { tex: ann.textContent || '', disp: !!el.querySelector('.katex-display') };
+    }
+
+    function flattenMath(root) {
+        var found = [];
+        root.querySelectorAll('[data-tex], .katex').forEach(function (el) { found.push(el); });
+        found.forEach(function (el) {
+            var outer = true;
+            found.forEach(function (other) {
+                if (other !== el && other.contains(el)) outer = false;
+            });
+            if (!outer || !el.parentNode) return;
+            var src = mathSourceOf(el);
+            if (!src || !src.tex) return;
+            var txt = doc.createTextNode(src.disp ? '$$' + src.tex + '$$' : '$' + src.tex + '$');
+            el.parentNode.replaceChild(txt, el);
+        });
+    }
+
+    /* 只剩一层无属性的 span、font：来源页用来套字体和颜色的壳，
+       样式已剥掉，留着只会把一段文字切成好几个节点。 */
+    function unwrapBareInline(root) {
+        var bare = [];
+        root.querySelectorAll('span, font').forEach(function (el) {
+            if (!el.attributes.length) bare.push(el);
+        });
+        bare.forEach(function (el) {
+            if (!el.parentNode) return;
+            var frag = doc.createDocumentFragment();
+            while (el.firstChild) frag.appendChild(el.firstChild);
+            el.parentNode.replaceChild(frag, el);
+        });
+    }
+
     function sanitizePastedHtml(html) {
         var raw = String(html || '');
         if (!raw.trim()) return '';
@@ -268,6 +310,9 @@
         catch (e) { return ''; }
         var root = parsed.body;
         if (!root) return '';
+
+        /* 公式先还原：清洗会剥掉 class 与 encoding，之后无从辨认 */
+        flattenMath(root);
 
         var showAll = global.NodeFilter ? global.NodeFilter.SHOW_ALL : -1;
         var nodes = [], walker = parsed.createTreeWalker(root, showAll, null, false), node;
@@ -308,6 +353,10 @@
                 }
             });
         });
+        /* 样式剥完后再拆空壳行内标签，相邻文本合并成一段，
+           公式源码不会因为中间夹着标签而被切开 */
+        unwrapBareInline(root);
+        root.normalize();
         return root.innerHTML;
     }
 

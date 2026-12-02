@@ -76,43 +76,111 @@
             var src = tex ? (disp ? '$$' + tex + '$$' : '$' + tex + '$') : '';
             host.parentNode.replaceChild(document.createTextNode(src + stray), host);
         });
-        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-        var targets = [], n;
-        while ((n = walker.nextNode())) {
-            var p = n.parentNode;
-            if (!p) continue;
-            var tag = p.nodeName;
-            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'PRE' || tag === 'CODE') continue;
-            if (p.closest && p.closest('.katex')) continue;
-            if (n.nodeValue.indexOf('$') < 0) continue;
-            targets.push(n);
-        }
-        targets.forEach(function (node) {
-            var text = node.nodeValue;
-            var re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
-            if (!re.test(text)) return;
-            re.lastIndex = 0;
-            var frag = document.createDocumentFragment();
-            var last = 0, m;
-            while ((m = re.exec(text))) {
-                if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-                var src = (m[1] !== undefined) ? m[1] : m[2];
-                var span = document.createElement('span');
-                span.className = 'katex-host';
-                /* 记下源码：打坏还原与整块删除都靠它 */
-                span.setAttribute('data-tex', src);
-                span.setAttribute('data-disp', (m[1] !== undefined) ? '1' : '0');
-                try {
-                    span.innerHTML = window.katex.renderToString(src, {
-                        displayMode: (m[1] !== undefined),
-                        throwOnError: false
-                    });
-                } catch (e) { span.textContent = m[0]; }
-                frag.appendChild(span);
-                last = m.index + m[0].length;
+        renderMathSegments(root);
+    }
+
+    function makeMathHost(src, disp, fallback) {
+        var span = document.createElement('span');
+        span.className = 'katex-host';
+        span.setAttribute('data-tex', src);
+        span.setAttribute('data-disp', disp ? '1' : '0');
+        try {
+            span.innerHTML = window.katex.renderToString(src, {
+                displayMode: disp,
+                throwOnError: false
+            });
+        } catch (e) { span.textContent = fallback; }
+        return span;
+    }
+
+    /* 按块内连续文本识别公式，允许源码穿过行内元素；块元素与已有公式为边界。
+       换行按软边界处理：行内公式不跨行，块级公式可以跨行。 */
+    function renderMathSegments(root) {
+        var BLOCK = /^(P|DIV|LI|TD|TH|H[1-6]|BLOCKQUOTE|TR|TABLE|UL|OL)$/;
+        var SKIP = /^(SCRIPT|STYLE|TEXTAREA|PRE|CODE|BR)$/;
+        function blockOf(node) {
+            var el = node.parentNode;
+            while (el && el !== root) {
+                if (BLOCK.test(el.nodeName)) return el;
+                el = el.parentNode;
             }
-            if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-            if (node.parentNode) node.parentNode.replaceChild(frag, node);
+            return root;
+        }
+        var containers = [];
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var n;
+        while ((n = walker.nextNode())) {
+            if (n.nodeValue.indexOf('$') < 0) continue;
+            var p = n.parentNode;
+            if (!p || SKIP.test(p.nodeName) || (p.closest && p.closest('.katex'))) continue;
+            var box = blockOf(n);
+            if (containers.indexOf(box) < 0) containers.push(box);
+        }
+        containers.forEach(function (box) {
+            var segment = [];
+            function flush() {
+                if (!segment.length) return;
+                var items = segment;
+                segment = [];
+                var text = '', spans = [];
+                items.forEach(function (it) {
+                    if (it.br) {
+                        spans.push({ br: it.br, start: text.length, end: text.length + 1 });
+                        text += '\n';
+                        return;
+                    }
+                    spans.push({ node: it.node, start: text.length, end: text.length + it.node.nodeValue.length });
+                    text += it.node.nodeValue;
+                });
+                if (text.indexOf('$') < 0) return;
+                var matches = [], m;
+                var re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+                while ((m = re.exec(text))) matches.push(m);
+                function locate(pos) {
+                    for (var i = 0; i < spans.length; i++) {
+                        if (pos >= spans[i].start && pos <= spans[i].end) {
+                            if (spans[i].br) return null;   /* 边界落在换行上：不在此次处理 */
+                            return { node: spans[i].node, offset: pos - spans[i].start };
+                        }
+                    }
+                    return null;
+                }
+                for (var i = matches.length - 1; i >= 0; i--) {
+                    var hit = matches[i];
+                    var from = locate(hit.index);
+                    var to = locate(hit.index + hit[0].length);
+                    if (!from || !to) continue;
+                    var disp = hit[1] !== undefined;
+                    var host = makeMathHost(disp ? hit[1] : hit[2], disp, hit[0]);
+                    var range = document.createRange();
+                    range.setStart(from.node, from.offset);
+                    range.setEnd(to.node, to.offset);
+                    range.deleteContents();
+                    range.insertNode(host);
+                    range.detach();
+                }
+            }
+            function visit(el) {
+                Array.prototype.slice.call(el.childNodes).forEach(function (child) {
+                    if (child.nodeType === 3) {
+                        segment.push({ node: child });
+                        return;
+                    }
+                    if (child.nodeType !== 1) return;
+                    if (child.nodeName === 'BR') {
+                        segment.push({ br: child });
+                        return;
+                    }
+                    if (SKIP.test(child.nodeName) || BLOCK.test(child.nodeName) ||
+                        (child.classList && (child.classList.contains('katex') || child.classList.contains('katex-host')))) {
+                        flush();
+                        return;
+                    }
+                    visit(child);
+                });
+            }
+            visit(box);
+            flush();
         });
     }
 
