@@ -134,7 +134,10 @@
       streamToken: 0,
       controller: null,
       stickBottom: true,
-      savedScrollTop: null,
+      streamHold: false,
+      savedView: null,
+      viewStamp: 0,
+      userScrolled: false,
       katexPendingRerender: false,
       pendingAttachments: [],
       subjects: (global.MYCARDS_CONFIG && Array.isArray(global.MYCARDS_CONFIG.subjects)
@@ -202,9 +205,61 @@
     }
     function hasValidCfg() { return S.cfg.key && S.cfg.base && S.cfg.model; }
 
+    /* 元素在消息区内容坐标里的位置：走 offsetTop，不受滚动和面板缩放动画影响。 */
+    function contentOffset(node) {
+      var box = D.msgsEl;
+      if (node.offsetParent === box) return node.offsetTop;
+      if (box.offsetParent && node.offsetParent === box.offsetParent) return node.offsetTop - box.offsetTop;
+      var top = 0, el = node;
+      while (el && el !== box) { top += el.offsetTop; el = el.offsetParent; }
+      return top;
+    }
+    function captureView() {
+      if (!D.msgsEl || D.bodyEl.classList.contains('hide')) return;
+      var box = D.msgsEl;
+      if (!box.scrollHeight) return;
+      var gap = box.scrollHeight - box.scrollTop - box.clientHeight;
+      var nodes = box.querySelectorAll('.ai-msg[data-idx]');
+      if (!nodes.length) { S.savedView = null; return; }
+      var top = box.scrollTop;
+      var first = null;
+      for (var i = 0; i < nodes.length; i++) {
+        if (contentOffset(nodes[i]) + nodes[i].offsetHeight > top + 1) { first = nodes[i]; break; }
+      }
+      if (!first) { S.savedView = null; return; }
+      S.savedView = {
+        idx: +first.dataset.idx,
+        offset: contentOffset(first) - top,
+        atBottom: gap < 60
+      };
+    }
+    function restoreView() {
+      var box = D.msgsEl;
+      box.classList.add('no-smooth');
+      try {
+        if (S.isSharedView) {
+          box.scrollTop = 0;
+        } else if (!S.savedView || S.savedView.atBottom) {
+          box.scrollTop = box.scrollHeight;
+        } else {
+          var nodes = box.querySelectorAll('.ai-msg[data-idx]');
+          var target = null;
+          for (var i = 0; i < nodes.length; i++) {
+            if (+nodes[i].dataset.idx <= S.savedView.idx) target = nodes[i];
+            else break;
+          }
+          box.scrollTop = target ? Math.max(0, contentOffset(target) - S.savedView.offset) : 0;
+        }
+        var gap = box.scrollHeight - box.scrollTop - box.clientHeight;
+        S.stickBottom = gap < 60;
+      } finally {
+        box.classList.remove('no-smooth');
+      }
+    }
+
     function showConfig() {
       if (S.isSharedView) return;
-      try { S.savedScrollTop = D.msgsEl.scrollTop; } catch (e) {}
+      captureView();
       D.configEl.classList.remove('hide');
       D.bodyEl.classList.add('hide');
       D.headTitle.textContent = 'AI 答疑助手 · 设置';
@@ -215,26 +270,21 @@
       D.bodyEl.classList.remove('hide');
       D.headTitle.textContent = 'AI 答疑助手';
       S.stickBottom = false;
+      S.userScrolled = false;
+      S.viewStamp++;
       A.messages.renderHistory();
-      global.requestAnimationFrame(function () {
-        setTimeout(function () {
-          try {
-            if (S.isSharedView) {
-              D.msgsEl.scrollTop = 0;
-            } else {
-              D.msgsEl.scrollTop = D.msgsEl.scrollHeight;
-              if (S.savedScrollTop !== null) {
-                D.msgsEl.scrollTop = Math.min(S.savedScrollTop,
-                  Math.max(0, D.msgsEl.scrollHeight - D.msgsEl.clientHeight));
-              }
-            }
-            var gap = D.msgsEl.scrollHeight - D.msgsEl.scrollTop - D.msgsEl.clientHeight;
-            S.stickBottom = gap < 60;
-          } catch (e) {}
-          A.nav.build();
-          if (!S.isSharedView) D.inputEl.focus({ preventScroll: true });
-        }, 60);
-      });
+      restoreView();
+      /* 字体加载改变消息高度后按同一锚点校准；手动滚动后停止校准。 */
+      var stamp = S.viewStamp;
+      function reapply() {
+        if (stamp !== S.viewStamp || S.userScrolled) return;
+        if (!D.panel.classList.contains('show') || D.bodyEl.classList.contains('hide')) return;
+        restoreView();
+      }
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(reapply);
+      setTimeout(reapply, 240);
+      A.nav.build();
+      if (!S.isSharedView) D.inputEl.focus({ preventScroll: true });
     }
 
     /* ---------- 面板开关与尺寸 ---------- */
@@ -276,6 +326,15 @@
       } else {
         A.stream.stopStream();
       }
+      /* 跟随滚动未结束时先落底，避免记录到动画中间位置。 */
+      if (S.stickBottom) {
+        try {
+          D.msgsEl.classList.add('no-smooth');
+          D.msgsEl.scrollTop = D.msgsEl.scrollHeight;
+          D.msgsEl.classList.remove('no-smooth');
+        } catch (e) {}
+      }
+      captureView();
       D.panel.classList.remove('show');
       if (fabRevealTimer !== null) clearTimeout(fabRevealTimer);
       fabRevealTimer = setTimeout(function () {
@@ -283,7 +342,6 @@
         if (!D.panel.classList.contains('show')) D.fab.classList.remove('hidden');
       }, 300);
       if (!S.isSharedView && util.isMobile(cfg)) unlockBodyScroll();
-      try { S.savedScrollTop = D.msgsEl.scrollTop; } catch (e) {}
     }
 
     function startResize(e) {
@@ -469,7 +527,7 @@
     /* 公式渲染器迟到时补渲染；流式期间只记一笔，收尾后整屏重绘。 */
     global.__AI_RERENDER__ = function () {
       if (S.isStreaming) { S.katexPendingRerender = true; return; }
-      A.messages.renderHistory();
+      A.messages.renderHistory({ keepView: true });
     };
 
     /* 本地 vendor 缺失时按原版口径退 CDN，加载完成后走补渲染钩子换掉土黄源码。

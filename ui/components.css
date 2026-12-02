@@ -196,6 +196,17 @@ body[data-formula-align='indent'] .answer-inner p.fm {
   font-size: 1.04em;
 }
 
+/* KaTeX 的 \tag 编号不套用全局 .tag 徽标样式；提高权重，与引入顺序无关。 */
+.katex .tag {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  white-space: normal;
+}
+
 /* ============================================================
    笔记
    ============================================================ */

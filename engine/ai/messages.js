@@ -214,7 +214,49 @@
       return div;
     }
 
-    function renderHistory() {
+    /* 元素在消息区内容坐标里的位置：走 offsetTop，不受滚动和入场动画影响。 */
+    function contentOffset(node) {
+      var box = D.msgsEl;
+      if (node.offsetParent === box) return node.offsetTop;
+      if (box.offsetParent && node.offsetParent === box.offsetParent) return node.offsetTop - box.offsetTop;
+      var top = 0, el = node;
+      while (el && el !== box) { top += el.offsetTop; el = el.offsetParent; }
+      return top;
+    }
+    /* 整屏重绘保持当前消息锚点，避免位置跳到顶部或底部。 */
+    function snapshotView() {
+      var box = D.msgsEl;
+      var nodes = box.querySelectorAll('.ai-msg[data-idx]');
+      for (var i = 0; i < nodes.length; i++) {
+        if (contentOffset(nodes[i]) + nodes[i].offsetHeight > box.scrollTop + 1) {
+          return {
+            idx: +nodes[i].dataset.idx,
+            offset: contentOffset(nodes[i]) - box.scrollTop,
+            atBottom: box.scrollHeight - box.scrollTop - box.clientHeight < 60
+          };
+        }
+      }
+      return null;
+    }
+    function applyView(snap) {
+      var box = D.msgsEl;
+      box.classList.add('no-smooth');
+      try {
+        if (!snap || snap.atBottom) { box.scrollTop = box.scrollHeight; return; }
+        var nodes = box.querySelectorAll('.ai-msg[data-idx]');
+        var target = null;
+        for (var i = 0; i < nodes.length; i++) {
+          if (+nodes[i].dataset.idx <= snap.idx) target = nodes[i];
+          else break;
+        }
+        box.scrollTop = target ? Math.max(0, contentOffset(target) - snap.offset) : 0;
+      } finally {
+        box.classList.remove('no-smooth');
+      }
+    }
+
+    function renderHistory(opt) {
+      var keep = (opt && opt.keepView && !S.isSharedView) ? snapshotView() : null;
       D.msgsEl.innerHTML = '';
       if (!S.history.length) {
         var tip = document.createElement('div');
@@ -236,6 +278,8 @@
       });
       if (S.isSharedView) {
         try { D.msgsEl.scrollTop = 0; } catch (e) {}
+      } else if (keep) {
+        applyView(keep);
       } else {
         scrollToBottom();
       }
@@ -424,7 +468,37 @@
     function bindScroll() {
       D.msgsEl.addEventListener('scroll', function () {
         var gap = D.msgsEl.scrollHeight - D.msgsEl.scrollTop - D.msgsEl.clientHeight;
-        S.stickBottom = gap < 60;
+        if (S.streamHold && S.isStreaming) {
+          /* 脱离跟随后只有回到底部才恢复，短内容也不会被重新吸住。 */
+          if (gap < 4) { S.streamHold = false; S.stickBottom = true; }
+          else S.stickBottom = false;
+        } else {
+          S.stickBottom = gap < 60;
+        }
+      });
+      /* 面板重开后的位置校准不覆盖手动滚动。 */
+      ['wheel', 'touchstart'].forEach(function (ev) {
+        D.msgsEl.addEventListener(ev, function () { S.userScrolled = true; }, { passive: true });
+      });
+      D.msgsEl.addEventListener('keydown', function () { S.userScrolled = true; });
+      /* 生成中向上滚动即停止跟随。 */
+      var touchY = null;
+      D.msgsEl.addEventListener('wheel', function (e) {
+        if (S.isStreaming && e.deltaY < 0) { S.streamHold = true; S.stickBottom = false; }
+      }, { passive: true });
+      D.msgsEl.addEventListener('touchstart', function (e) {
+        touchY = e.touches.length ? e.touches[0].clientY : null;
+      }, { passive: true });
+      D.msgsEl.addEventListener('touchmove', function (e) {
+        if (touchY === null || !e.touches.length) return;
+        var y = e.touches[0].clientY;
+        if (S.isStreaming && y > touchY + 4) { S.streamHold = true; S.stickBottom = false; }
+        touchY = y;
+      }, { passive: true });
+      D.msgsEl.addEventListener('keydown', function (e) {
+        if (S.isStreaming && (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home')) {
+          S.streamHold = true; S.stickBottom = false;
+        }
       });
     }
 

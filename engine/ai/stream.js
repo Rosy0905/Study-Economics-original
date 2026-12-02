@@ -213,7 +213,7 @@
       A.nav.build();
       if (S.katexPendingRerender) {
         S.katexPendingRerender = false;
-        A.messages.renderHistory();
+        A.messages.renderHistory({ keepView: !S.stickBottom });
       }
     }
 
@@ -242,7 +242,8 @@
       A.storage.saveHistory(S.history);
 
       S.stickBottom = true;
-      S.savedScrollTop = null;
+      S.streamHold = false;
+      S.savedView = null;
       A.messages.addMsg('user', text, S.history.length - 1, { attachments: atts });
 
       var pageCtx = (S.cfg.readCard === false) ? '' : A.context.buildPageContext(true);
