@@ -116,6 +116,11 @@
       var codeInput = document.getElementById('cloudCodeInput');
       var codeEye = document.getElementById('cloudCodeEye');
       var codeApply = document.getElementById('cloudCodeApply');
+      var devEdit = document.getElementById('cloudDevEdit');
+      var devRow = document.getElementById('cloudDevRow');
+      var devName = document.getElementById('cloudDevName');
+      var devSave = document.getElementById('cloudDevSave');
+      var devCancel = document.getElementById('cloudDevCancel');
 
       if (!overlay || !snapList || !upOverlay) return null;
 
@@ -150,7 +155,27 @@
 
       /* ---------------- 快照列表 ---------------- */
 
+      /* 摘要里存 {d:设备 id, n:设备名, t:内容口径}；早期快照是纯文本，照旧显示 */
+      var lastList = [];
+
+      function snapInfo(it) {
+        var s = String((it && it.summary) || '');
+        try {
+          var d = JSON.parse(s);
+          if (d && d.v === 1 && d.t) {
+            return { dev: String(d.d || ''), name: String(d.n || ''), note: String(d.t) };
+          }
+        } catch (e) {}
+        return { dev: '', name: '', note: s || '未记录内容摘要' };
+      }
+
+      function myDevice() {
+        try { return KB.CloudBackup.deviceInfo ? KB.CloudBackup.deviceInfo() : { id: '', name: '' }; }
+        catch (e) { return { id: '', name: '' }; }
+      }
+
       function renderList(list) {
+        lastList = list || [];
         if (!list.length) {
           snapList.innerHTML = '<div class="cloud-snap-empty">云端还没有快照，先上传一份吧</div>';
           snapMeta.textContent = '';
@@ -160,12 +185,17 @@
         list.forEach(function (it) { total += (+it.byte_size || 0); });
         snapMeta.textContent = '共 ' + list.length + ' 份 · 约 ' + fmtBytes(total);
 
+        var me = myDevice();
         var html = '';
         list.forEach(function (it) {
+          var info = snapInfo(it);
+          var mine = !!info.dev && info.dev === me.id;
+          /* 本机行跟当前设备名走，别人的行用快照里存的那份，缺信息统一写未标注 */
+          var label = mine ? (me.name || '设备未标注') : (info.name || '设备未标注');
           html += '<div class="cloud-snap-item" data-id="' + esc(String(it.id)) + '">' +
             '<span class="dot"></span>' +
             '<span class="tm">' + esc(fmtTime(it.created_at)) + '</span>' +
-            '<span class="sum">' + esc(String(it.summary || '未记录内容摘要')) + '</span>' +
+            '<span class="sum" title="' + esc(info.note) + '">' + esc(label + (mine ? '（本机）' : '')) + '</span>' +
             '<span class="sz">' + esc(fmtBytes(+it.byte_size || 0)) + '</span>' +
             '<button class="del" type="button" data-id="' + esc(String(it.id)) + '">删除</button>' +
             '</div>';
@@ -309,9 +339,10 @@
             return;
           }
           Promise.resolve(built).then(function (payload) {
+            var dev = myDevice();
             return KB.CloudBackup.uploadSnapshot({
               payload: JSON.stringify(payload),
-              summary: payload.note || ''
+              summary: JSON.stringify({ v: 1, d: dev.id, n: dev.name, t: payload.note || '' })
             }).then(function (res) {
               reset();
               if (!res.ok) { toast(res.error || '上传失败'); return; }
@@ -327,6 +358,32 @@
       }
       if (upCancel) {
         upCancel.addEventListener('click', function () { hide(upOverlay); });
+      }
+
+      /* ---------------- 本机设备名 ---------------- */
+
+      function openDevEdit() {
+        if (!devRow || !devName) return;
+        devName.value = myDevice().name || '';
+        devRow.classList.remove('hide');
+        try { devName.focus(); devName.select(); } catch (e) {}
+      }
+      function closeDevEdit() { if (devRow) devRow.classList.add('hide'); }
+      function saveDevEdit() {
+        if (!KB.CloudBackup.setDeviceName) return;
+        if (!KB.CloudBackup.setDeviceName(devName.value)) { toast('名字不能为空'); return; }
+        closeDevEdit();
+        renderList(lastList);
+        toast('设备名已更新');
+      }
+      if (devEdit) devEdit.addEventListener('click', function (e) { e.stopPropagation(); openDevEdit(); });
+      if (devCancel) devCancel.addEventListener('click', closeDevEdit);
+      if (devSave) devSave.addEventListener('click', saveDevEdit);
+      if (devName) {
+        devName.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); saveDevEdit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); closeDevEdit(); }
+        });
       }
 
       /* ---------------- 面板入口 ---------------- */

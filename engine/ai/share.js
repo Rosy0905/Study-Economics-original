@@ -29,6 +29,21 @@
       } catch (e) { return []; }
     }
 
+    /* 本机记录里留下的设备戳：id 判定是不是本机，名字是生成当时的快照 */
+    function deviceStamp() {
+      var d = KB.CloudShare && KB.CloudShare.deviceInfo ? KB.CloudShare.deviceInfo() : null;
+      return d ? { v: 1, d: d.id, n: d.name, os: d.os, br: d.browser } : null;
+    }
+
+    function parseStamp(raw) {
+      if (!raw) return null;
+      try {
+        var o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (o && typeof o.n === 'string' && o.n) return { d: String(o.d || ''), n: o.n };
+      } catch (e) {}
+      return null;
+    }
+
     function saveShares(list) {
       try { global.localStorage.setItem(SHARES_KEY, JSON.stringify(list.slice(0, 200))); }
       catch (e) { util.toast('分享记录没能写入本机存储'); }
@@ -166,7 +181,7 @@
       title = title.replace(/\s+/g, ' ').trim().slice(0, 40) || '分享的对话';
       util.copy(url, function () {
         var list = localShares();
-        list.unshift({ title: title, msgs: picked.length, time: Date.now(), url: url, chars: enc.length });
+        list.unshift({ title: title, msgs: picked.length, time: Date.now(), url: url, dev: deviceStamp() });
         saveShares(list);
         util.toast('已复制分享链接（仅含所选 ' + picked.length + ' 条）✅');
         exitSelectMode();
@@ -200,7 +215,7 @@
           }
           var url = KB.CloudShare.shortUrl(r.code);
           var list = localShares();
-          list.unshift({ type: 'cloud', title: title, msgs: picked.length, time: Date.now(), url: url, code: r.code, key: r.key });
+          list.unshift({ type: 'cloud', title: title, msgs: picked.length, time: Date.now(), url: url, code: r.code, key: r.key, dev: deviceStamp() });
           saveShares(list);
           util.copy(url);
           showShareLinkDialog(url);
@@ -265,12 +280,24 @@
             msgs: c.msg_count || 0,
             time: Date.parse(c.created_at) || 0,
             url: KB.CloudShare.shortUrl(c.code),
-            code: c.code
+            code: c.code,
+            dev: parseStamp(c.device_meta)
           });
         });
       }
       out.sort(function (a, b) { return (b.time || 0) - (a.time || 0); });
       return out;
+    }
+
+    /* 一行的设备归属：本机行跟着当前名字走，别人的行用记录里的那份，
+       没有设备信息的行统一写“设备未标注” */
+    function rowDevice(it) {
+      var cur = KB.CloudShare && KB.CloudShare.deviceInfo ? KB.CloudShare.deviceInfo() : null;
+      var dev = it.dev || null;
+      if (dev && dev.d && cur && dev.d === cur.id) return { name: cur.name || '设备未标注', mine: true };
+      if (dev && dev.n) return { name: dev.n, mine: false };
+      if (!it.code && cur && cur.name) return { name: cur.name, mine: true };
+      return { name: '设备未标注', mine: false };
     }
 
     /* 合并行 → 本机记录下标；没有对应本机记录时返回 -1 */
@@ -291,11 +318,11 @@
         return;
       }
       box.innerHTML = list.map(function (it, i) {
+        var dev = rowDevice(it);
         return '<div class="ai-share-row" data-i="' + i + '">' +
           '<div class="ai-share-info"><div class="ai-share-title" title="双击修改标题">' + escText(it.title || '分享的对话') + '</div>' +
-          '<div class="ai-share-meta">' + fmtShareTime(it.time) + ' · ' + it.msgs + ' 条' +
-          (it.code ? (it.cloudOnly ? ' · 云端（其他设备生成）' : ' · 云端短链') : '') +
-          (it.chars ? ' · 链接 ' + it.chars + ' 字' : '') + '</div></div>' +
+          '<div class="ai-share-meta">' + fmtShareTime(it.time) + ' · ' + it.msgs + ' 条 · ' +
+          (it.code ? '云端' : '长链') + ' · ' + escText(dev.name) + (dev.mine ? '（本机）' : '') + '</div></div>' +
           '<div class="ai-share-acts"><button type="button" data-act="copy">复制</button>' +
           '<button type="button" data-act="del" class="danger">删除</button></div></div>';
       }).join('');

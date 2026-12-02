@@ -113,22 +113,85 @@
     }
 
     /* 进库以后没有字符预算，也没有四级降级：历史保持完整、不被裁短。
-       写不进去只剩一种可能——本机存储真的满了，由存储层明确报出来。 */
-    function saveHistory(history) {
+       写不进去只剩一种可能——本机存储真的满了，由存储层明确报出来。
+       opt.replace 用于删除、清空、重新生成这类本来就该变短的操作；
+       其余写入先与库里最新一份按 id 合并，几个窗口同时对话时不会互相覆盖。 */
+    function saveHistory(history, opt) {
       if (S.isSharedView) return false;
       var list = Array.isArray(history) ? history : [];
+      var merged = opt && opt.replace ? list : mergeHistory(list);
+      if (Array.isArray(S.history) && S.history !== merged) {
+        S.history.length = 0;
+        for (var i = 0; i < merged.length; i++) S.history.push(merged[i]);
+      }
+      var ok;
       if (KB.Store) {
-        return KB.Store.set('ai', 'history', list, {
+        ok = KB.Store.set('ai', 'history', merged, {
           quotaMsg: '⚠️ 对话历史没能保存，本机存储空间可能满了，建议先导出备份'
         });
+      } else {
+        try {
+          global.localStorage.setItem(frameKey(st.history || 'history'), JSON.stringify(merged));
+          ok = true;
+        } catch (e) {
+          util.toast('⚠️ 对话历史无法保存（存储空间不足）');
+          ok = false;
+        }
       }
-      try {
-        global.localStorage.setItem(frameKey(st.history || 'history'), JSON.stringify(list));
-        return true;
-      } catch (e) {
-        util.toast('⚠️ 对话历史无法保存（存储空间不足）');
-        return false;
+      if (ok) broadcast(merged);
+      return ok;
+    }
+
+    var seq = 0;
+    function newId() {
+      seq++;
+      return Date.now().toString(36) + '-' + seq.toString(36) + '-' +
+        Math.random().toString(36).slice(2, 8);
+    }
+
+    /* 每条消息带 id：并集去重、内容取新，顺序以库里已有的为准，新消息接在末尾 */
+    function mergeHistory(list) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && !list[i].id) list[i].id = newId();
       }
+      var cur = null;
+      try { cur = KB.Store ? KB.Store.get('ai', 'history', null) : null; } catch (e) {}
+      if (!Array.isArray(cur) || !cur.length) return list.slice();
+      var out = cur.slice();
+      var pos = Object.create(null);
+      for (var j = 0; j < out.length; j++) {
+        if (out[j] && !out[j].id) out[j].id = newId();
+        if (out[j] && out[j].id) pos[out[j].id] = j;
+      }
+      for (var k = 0; k < list.length; k++) {
+        var m = list[k];
+        if (!m) continue;
+        if (m.id && pos[m.id] !== undefined) out[pos[m.id]] = m;
+        else out.push(m);
+      }
+      return out;
+    }
+
+    var bc = null;
+    try { bc = new global.BroadcastChannel('kb-ai-history:' + prefix + ':' + pid); } catch (e) {}
+    var selfTag = Math.random().toString(36).slice(2);
+
+    function broadcast(merged) {
+      if (!bc) return;
+      try { bc.postMessage({ tag: selfTag, list: merged }); } catch (e) {}
+    }
+
+    /* 别的窗口写完会带一份完整历史过来：直接替换本地镜像并通知界面重绘 */
+    if (bc) {
+      bc.onmessage = function (ev) {
+        var d = ev && ev.data;
+        if (!d || d.tag === selfTag || !Array.isArray(d.list)) return;
+        if (S.isStreaming) return;
+        S.history.length = 0;
+        for (var i = 0; i < d.list.length; i++) S.history.push(d.list[i]);
+        try { if (KB.Store) KB.Store.set('ai', 'history', d.list); } catch (e) {}
+        try { global.dispatchEvent(new global.Event('kb-ai-history-remote')); } catch (e) {}
+      };
     }
 
     function applySavedSize(panel) {

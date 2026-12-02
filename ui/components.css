@@ -237,7 +237,6 @@ body[data-formula-align='indent'] .answer-inner p.fm {
    底色、边框、投影在这里就是最终值 —— 透明边框不画描边，图片就是干净的圆角块 */
 .card-note-area .note-editor img {
   max-width: 100%;
-  max-height: 300px;
   border-radius: 10px;
   margin: 6px 0;
   display: block;
@@ -1120,7 +1119,9 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
   border: 1px solid var(--cloud-snap-line);
   border-radius: 12px;
   background: var(--cloud-snap-bg);
-  max-height: 196px;
+  /* 五条正好放下：单条 40px（12.5 字 + 上下各 10 padding + 1px 虚线），
+     加列表上下边框 2px = 202px。写小了会多出几像素的滚动条 */
+  max-height: 202px;
   overflow-y: auto;
 }
 .cloud-snap-item {
@@ -1152,12 +1153,34 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
 .cloud-snap-item .sum {
   flex: 1;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--cloud-snap-sub);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cloud-dev-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cloud-snap-sub);
+  vertical-align: -3px;
+  opacity: .75;
+  cursor: pointer;
+  transition: color .16s, opacity .16s;
+}
+.cloud-dev-ico:hover { color: var(--cloud-act-up-ink); opacity: 1; }
+.cloud-code-row.hide { display: none; }
+#cloudDevRow { margin-top: 6px; max-width: 350px; gap: 6px; }
+#cloudDevRow input { padding: 5px 9px; font-size: 11.5px; letter-spacing: 0; }
+#cloudDevRow .cloud-code-apply,
+#cloudDevRow .cloud-code-eye { padding: 4px 9px; font-size: 11.5px; }
 .cloud-snap-item .sz {
   flex: none;
   font-size: 10.5px;

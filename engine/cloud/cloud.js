@@ -38,6 +38,56 @@
   var CODE_STORAGE = 'eco_cloud_code_v1';
   var LEGACY_KEY_STORAGE = 'eco_cloud_device_key_v1';
 
+  /* 设备标识：id 用来认出"这份是本机上传的"，name 可改，系统与浏览器从 UA 读 */
+  var DEV_ID_STORAGE = 'eco_cloud_device_id_v1';
+  var DEV_NAME_STORAGE = 'eco_cloud_device_name_v1';
+
+  function parseUA(ua) {
+    var s = String(ua || '');
+    var os = /Windows NT/.test(s) ? 'Windows'
+      : /iPad/.test(s) ? 'iPad'
+      : /iPhone|iPod/.test(s) ? 'iPhone'
+      : /Android/.test(s) ? 'Android'
+      : /Mac OS X/.test(s) ? 'Mac'
+      : /Linux/.test(s) ? 'Linux' : '未知系统';
+    /* 国产浏览器与套壳都带 Chrome 字样，按自家标记优先判定 */
+    var br = /Edg\//.test(s) ? 'Edge'
+      : /HuaweiBrowser\//i.test(s) ? '华为浏览器'
+      : /VivoBrowser\//i.test(s) ? 'vivo浏览器'
+      : /UCBrowser\//i.test(s) ? 'UC'
+      : /MicroMessenger\//i.test(s) ? '微信'
+      : /Firefox\//.test(s) ? 'Firefox'
+      : /Chrome\//.test(s) ? 'Chrome'
+      : /Safari\//.test(s) ? 'Safari' : '浏览器';
+    return { os: os, browser: br };
+  }
+
+  function deviceInfo() {
+    var ua = '';
+    try { ua = global.navigator.userAgent || ''; } catch (e) {}
+    var p = parseUA(ua);
+    var id = '', name = '';
+    try {
+      id = global.localStorage.getItem(DEV_ID_STORAGE) || '';
+      name = global.localStorage.getItem(DEV_NAME_STORAGE) || '';
+    } catch (e) {}
+    if (!/^[A-Za-z0-9]{8,16}$/.test(id)) {
+      id = randStr(8);
+      try { global.localStorage.setItem(DEV_ID_STORAGE, id); } catch (e) {}
+    }
+    if (!name) {
+      name = p.os + ' · ' + p.browser;
+      try { global.localStorage.setItem(DEV_NAME_STORAGE, name); } catch (e) {}
+    }
+    return { id: id, name: name, os: p.os, browser: p.browser, ua: ua };
+  }
+
+  function setDeviceName(name) {
+    var v = String(name || '').trim().slice(0, 24);
+    if (!v) return false;
+    try { global.localStorage.setItem(DEV_NAME_STORAGE, v); return true; } catch (e) { return false; }
+  }
+
   function ownerCode() {
     try {
       var c = global.localStorage.getItem(CODE_STORAGE);
@@ -136,6 +186,16 @@
       });
     }
 
+    /* 设备信息随分享上传；云端未升级 v2 函数时回落旧签名 */
+    function deviceMeta() {
+      var d = deviceInfo();
+      return JSON.stringify({ v: 1, d: d.id, n: d.name, os: d.os, br: d.browser });
+    }
+
+    function noSuchFunction(err) {
+      return /Could not find the function/i.test(String(err || ''));
+    }
+
     function createShortShare(opts) {
       if (!cloud) return Promise.resolve({ ok: false, error: '云端组件未加载' });
       var payload = String(opts && opts.payload || '');
@@ -145,26 +205,34 @@
       }
       var sc = randStr(10);
       var mk = randStr(24);
-      var oc = ownerCode();
       var args = {
         p_code: sc,
         p_payload: payload,
         p_title: String(opts && opts.title || '').slice(0, 120),
         p_msg_count: (opts && opts.msgCount) || 0,
         p_key: mk,
-        p_owner: oc
+        p_owner: ownerCode()
       };
+      var argsWithMeta = Object.assign({}, args, { p_meta: deviceMeta() });
+      var done = function () { return { ok: true, code: sc, key: mk }; };
+
       if (!useRelay()) {
-        return cloud.database.rpc('share_create', args).then(function (r) {
+        return cloud.database.rpc('share_create_v2', argsWithMeta).then(function (r) {
+          if (r && r.error && noSuchFunction(r.error.message || r.error)) return cloud.database.rpc('share_create', args);
+          return r;
+        }).then(function (r) {
           if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
-          return { ok: true, code: sc, key: mk };
+          return done();
         }).catch(function (e) {
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayOp({ kind: 'createShare', args: args }).then(function (res) {
-        if (!res.ok) return { ok: false, error: res.error || '云端操作失败' };
-        return { ok: true, code: sc, key: mk };
+      return relayOp({ kind: 'createShareV2', args: argsWithMeta }).then(function (res) {
+        if (res.ok) return done();
+        if (!noSuchFunction(res.error)) return { ok: false, error: res.error || '云端操作失败' };
+        return relayOp({ kind: 'createShare', args: args }).then(function (res2) {
+          return res2.ok ? done() : { ok: false, error: res2.error || '云端操作失败' };
+        });
       });
     }
 
@@ -222,19 +290,25 @@
       }).catch(function () { return false; });
     }
 
-    /* 本码设备的分享清单（凭归属码过滤，其他码的看不见） */
+    /* 本码设备的分享清单（凭归属码过滤，其他码的看不见）；v2 带回设备信息 */
     function listShares() {
       if (!cloud) return Promise.resolve({ ok: false, error: '云端组件未加载' });
       var args = { p_owner: ownerCode(), p_limit: 60 };
       if (!useRelay()) {
-        return cloud.database.rpc('list_shares', args).then(function (r) {
+        return cloud.database.rpc('list_shares_v2', args).then(function (r) {
+          if (r && r.error && noSuchFunction(r.error.message || r.error)) return cloud.database.rpc('list_shares', args);
+          return r;
+        }).then(function (r) {
           if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
           return { ok: true, data: (r.data || []) };
         }).catch(function (e) {
           return { ok: false, error: String((e && e.message) || e) };
         });
       }
-      return relayOp({ kind: 'listShares', args: args });
+      return relayOp({ kind: 'listSharesV2', args: args }).then(function (res) {
+        if (res.ok || !noSuchFunction(res.error)) return res;
+        return relayOp({ kind: 'listShares', args: args });
+      });
     }
 
     /* 打开管理面板时认领：本机记录凭管理密钥把云端行挂到当前码上 */
@@ -373,6 +447,9 @@
       onMirror: onMirror,
       ownerCode: ownerCode,
       setOwnerCode: setOwnerCode,
+      deviceInfo: deviceInfo,
+      setDeviceName: setDeviceName,
+      deviceMeta: deviceMeta,
       createShortShare: createShortShare,
       fetchShortShare: fetchShortShare,
       deleteShortShare: deleteShortShare,

@@ -13,7 +13,7 @@
 <title>南开经济学 · 知识库</title>
 <link rel="stylesheet" href="ui/tokens.css?v=20261201ac">
 <link rel="stylesheet" href="theme/tokens.css?v=20261201ac">
-<link rel="stylesheet" href="ui/components.css?v=20261201ah">
+<link rel="stylesheet" href="ui/components.css?v=20261202g">
 <link rel="stylesheet" href="ui/home.css?v=20261201ac">
 </head>
 <body class="page-home">
@@ -197,8 +197,13 @@
     </div>
     <p class="cloud-code-hint">同步码即身份：持同码的设备共用快照与分享清单，换设备填同一码即可</p>
     <div class="cloud-snap-head">
-      <span>云端快照（自动保留最近 5 份）</span>
+      <span>云端快照（自动保留最近 5 份）<button class="cloud-dev-ico" id="cloudDevEdit" type="button" title="修改本机设备名" aria-label="修改本机设备名"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button></span>
       <span class="cloud-snap-meta" id="cloudSnapMeta"></span>
+    </div>
+    <div class="cloud-code-row hide" id="cloudDevRow">
+      <input id="cloudDevName" type="text" maxlength="24" placeholder="给这台设备起个名字">
+      <button class="cloud-code-apply" id="cloudDevSave" type="button">保存</button>
+      <button class="cloud-code-eye" id="cloudDevCancel" type="button">取消</button>
     </div>
     <div class="cloud-snap-list" id="cloudSnapList">
       <div class="cloud-snap-empty">正在读取云端快照…</div>
@@ -265,14 +270,14 @@
 <script src="engine/store.js?v=20261201ac" defer></script>
 <script src="engine/blobstore.js?v=20261201ac" defer></script>
 <script src="engine/tts.js?v=20261201ac" defer></script>
-<script src="engine/clear/core.js?v=20261201ac" defer></script>
+<script src="engine/clear/core.js?v=20261202b" defer></script>
 <script src="engine/clear/petal.js?v=20261201ac" defer></script>
 <script src="engine/sync/wechat.js?v=20261201ac" defer></script>
-<script src="engine/sync/core.js?v=20261201af" defer></script>
+<script src="engine/sync/core.js?v=20261202c" defer></script>
 <script src="ai.config.js?v=20261201ac" defer></script>
 <script src="engine/cloud/index.global.js?v=20261201ac" defer></script>
-<script src="engine/cloud/cloud.js?v=20261201ae" defer></script>
-<script src="engine/cloud/backup-ui.js?v=20261201ah" defer></script>
+<script src="engine/cloud/cloud.js?v=20261202c" defer></script>
+<script src="engine/cloud/backup-ui.js?v=20261202g" defer></script>
 <script src="engine/home.js?v=20261201ac" defer></script>
 <script>
 /* 离线与复访缓存：注册失败不影响页面本身 */

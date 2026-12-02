@@ -334,7 +334,7 @@
       }).then(function (ok) {
         if (!ok) return;
         S.history = [];
-        A.storage.saveHistory(S.history);
+        A.storage.saveHistory(S.history, { replace: true });
         A.messages.renderHistory();
         util.toast('已清空对话');
       });
@@ -342,6 +342,11 @@
     D.shareBtn.addEventListener('click', function () {
       if (S.isSharedView) { util.toast('分享链接为只读，无法再分享'); return; }
       A.share.enterSelectMode();
+    });
+    /* 另一个窗口写了历史：界面同步刷新，正在回复时先不动，等本轮结束自己会写 */
+    global.addEventListener('kb-ai-history-remote', function () {
+      if (S.isStreaming) return;
+      A.messages.renderHistory();
     });
     A.context.syncReadCardUI(D.readCardBtn);
     D.readCardBtn.addEventListener('click', function () {

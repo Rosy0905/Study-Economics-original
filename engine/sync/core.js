@@ -413,6 +413,15 @@
         return (imgEntries || []).filter(function (it) { return refsNow[it.id]; });
       }
 
+      /* 备份带上来源设备：名字可改，系统与浏览器取自 UA，
+         导入端只展示读取，不写回本机身份 */
+      function backupMeta() {
+        try {
+          if (KB.Cloud && KB.Cloud.deviceInfo) return { device: KB.Cloud.deviceInfo() };
+        } catch (e) {}
+        return {};
+      }
+
       /* 按固定结构装配 payload；blobs 传 null 表示不带图片 */
       function assemblePayload(o, inp, blobs) {
         var counts = bucketCounts(inp.data);
@@ -427,6 +436,7 @@
           blobCount: blobs ? blobs.length : 0,
           incomplete: false,
           note: '',
+          meta: backupMeta(),
           data: inp.data,
           blobs: blobs || null
         };

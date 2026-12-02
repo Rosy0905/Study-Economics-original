@@ -43,11 +43,22 @@
     if (open) {
       btn.classList.add('active');
       syncEmpty(editor);
+      /* 面板是 display 切换，不会触发浏览器重排里的公式渲染：
+         这里补一次，否则上回编辑后停在 $...$ 源码的笔记会原样显示 */
+      renderMath(editor);
     } else {
       /* 收起只回到只读，不动内容；按钮跟面板一起灭，与答案收起时同一条规则 */
       editor.setAttribute('contenteditable', 'false');
       btn.classList.remove('active');
+      renderMath(editor);
     }
+  }
+
+  /* 只读态才渲染公式；编辑态要保留源码 */
+  function renderMath(editor) {
+    if (!editor) return;
+    if (editor.getAttribute('contenteditable') === 'true') return;
+    if (KB.RichNote && KB.RichNote.renderMathIn) KB.RichNote.renderMathIn(editor);
   }
 
   /* 答案展开/收起时笔记跟着走：
@@ -67,7 +78,7 @@
       area.classList.add('open');
       if (btn) btn.classList.add('active');
       var editor = card.querySelector('.note-editor');
-      if (editor) syncEmpty(editor);
+      if (editor) { syncEmpty(editor); renderMath(editor); }
     } else {
       area.classList.remove('open');
       if (btn) btn.classList.remove('active');

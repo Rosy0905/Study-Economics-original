@@ -13,6 +13,18 @@
 
     function katexReady() { return !!(global.katex && global.katex.renderToString); }
 
+    /* 花括号配平：\frac{1}{5} 这类命令成对出现才算真公式。
+       价格、路径里的孤立 { } 不会配平，据此挡掉误判。 */
+    function bracesBalanced(s) {
+      var d = 0;
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charAt(i);
+        if (c === '{') d++;
+        else if (c === '}') { d--; if (d < 0) return false; }
+      }
+      return d === 0;
+    }
+
     function renderFormula(expr, displayMode) {
       var trimmed = expr.trim();
       if (katexReady()) {
@@ -85,12 +97,21 @@
 
       t = t.replace(/\$\$([\s\S]+?)\$\$/g, function (m, expr) { return pushFormula(expr, true); });
       t = t.replace(/\\\[([\s\S]+?)\\\]/g, function (m, expr) { return pushFormula(expr, true); });
-      t = t.replace(/\$([^\$\n]+?)\$/g, function (m, expr) {
+      /* 行内公式可能很长（矩阵连着乘），也可能被模型折成多行：只要带 LaTeX
+         命令且花括号配平就照常渲染。长度、换行、空格只用来挡住价格和普通句子：
+         · 含中文 或 只由数字标点组成 → 不当公式（$5 到 $10、$3.2 与 $4.1）
+         · 超长 / 跨行 但没有任何 \命令 → 不当公式（普通英文句子）
+         · 含空格 且 一个运算符都没有 → 不当公式（the price is $5 and $10） */
+      t = t.replace(/\$([^$\u4e00-\u9fa5\u3000-\u303f，。；：、！？]{1,1200}?)\$/g, function (m, expr) {
         var e = expr.trim();
         if (!e) return m;
         if (/^[\d\s,\.]+$/.test(e)) return e;
         if (/^[\u4e00-\u9fa5\u3000-\u303f]+$/.test(e)) return e;
-        if (e.length > 150) return m;
+        /* 数字区间被美元号截断：$100-$200 / $5~$10 / $100→$200 会配出 "100-"，照原样留着 */
+        if (/^[\d\s,\.]*[-+*/~～→—–]$/.test(e)) return m;
+        var mathLike = /\\[a-zA-Z]+/.test(e) && bracesBalanced(e);
+        if ((e.length > 150 || /[\r\n]/.test(e)) && !mathLike) return m;
+        if (/\s/.test(e) && !/[\\^_=+\-*/{}()\[\]]/.test(e)) return m;
         return pushFormula(expr, false);
       });
       t = t.replace(/\\\(([\s\S]+?)\\\)/g, function (m, expr) { return pushFormula(expr, false); });

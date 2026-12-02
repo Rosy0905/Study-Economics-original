@@ -186,9 +186,9 @@
 
       /* ---------- 长按一键清空 ----------
          按住 0.6 秒触发，与单击展开选择器互不干扰；
-         只清数据，保留 AI 配置与云端删除密钥，确认后刷新页面。 */
+         只清数据，保留 AI 配置与同步码，确认后刷新页面。 */
       var KEEP_KEY_RE = /:ai:cfg$/;
-      var KEEP_KEYS = ['eco_cloud_device_key_v1', 'ai_cards_last_cfg'];
+      var KEEP_KEYS = ['eco_cloud_code_v1', 'eco_cloud_device_key_v1', 'eco_cloud_device_id_v1', 'eco_cloud_device_name_v1', 'ai_cards_last_cfg'];
 
       function askWipeAll() {
         var ask = (KB.UI && KB.UI.confirm)
@@ -196,7 +196,7 @@
           : function (o) { return Promise.resolve(global.confirm(o.message)); };
         Promise.resolve(ask({
           title: '一键清除站点数据',
-          message: '将清除**全部学习数据、卡片、图片库与 AI 对话历史**，只保留 AI 配置和云端删除密钥。\n\n清除后无法恢复，确定继续吗？',
+          message: '将清除**全部学习数据、卡片、图片库与 AI 对话历史**，只保留 AI 配置和同步码。\n\n清除后无法恢复，确定继续吗？',
           okText: '全部清除',
           danger: true
         })).then(function (ok) { if (ok) wipeAll(); });

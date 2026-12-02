@@ -123,11 +123,18 @@
         var o = opt || {};
         var paraJoin = o.paraJoin || '<br>';
         var skipEmptyQuote = !!o.skipEmptyQuote;
-        var src = String(md || '').replace(/\r\n?/g, '\n');
+        var src = normalizeMathBlocks(String(md || '').replace(/\r\n?/g, '\n'));
         var fences = [];
         src = src.replace(/```[^\n]*\n([\s\S]*?)```/g, function (m, code) {
             fences.push('<pre><code>' + escapeHtml(code.replace(/\n+$/, '')) + '</code></pre>');
             return '\n\u0000F' + (fences.length - 1) + '\u0000\n';
+        });
+        /* $$...$$ 整块搬走再放回：块里的空行、|、#、- 不参与分行与标记解析，
+           跨行公式才不会被拆成多个段落。 */
+        var maths = [];
+        src = src.replace(/\$\$([\s\S]+?)\$\$/g, function (m) {
+            maths.push(m);
+            return '\u0000B' + (maths.length - 1) + '\u0000';
         });
         var lines = src.split('\n'), out = [], i = 0;
         while (i < lines.length) {
@@ -182,7 +189,9 @@
             if (!para.length) { i++; continue; }
             out.push('<p>' + para.map(inlineMd).join(paraJoin) + '</p>');
         }
-        return out.join('');
+        return out.join('').replace(/\u0000B(\d+)\u0000/g, function (_, i) {
+            return mathBlockText(maths[+i] || '');
+        });
     }
 
     /* 公式定界归一：模型回复常把行间公式写成 \[...\]，行内写成 \(...\)，
@@ -204,6 +213,15 @@
                 var body = expr.replace(/\n[ \t]*\n+/g, '\n').trim();
                 return body ? '$$' + body + '$$' : m;
             });
+    }
+
+    /* 回填公式块：只转 & < >，反斜杠与 $ 原样留着，KaTeX 仍按源码渲染。
+       < 不转义会被 innerHTML 当成标签开头，公式从那里断掉。 */
+    function mathBlockText(raw) {
+        return String(raw == null ? '' : raw)
+            .replace(/&(?![a-zA-Z#0-9]+;)/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
     }
 
     /* 表格块判据：相邻两行分别为表格行与分隔行时认作表格，

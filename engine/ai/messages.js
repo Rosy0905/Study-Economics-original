@@ -251,7 +251,7 @@
       }).then(function (ok) {
         if (!ok) return;
         S.history.splice(idx, 1);
-        A.storage.saveHistory(S.history);
+        A.storage.saveHistory(S.history, { replace: true });
         if (S.selecting) A.share.shiftSelectionAfter(idx);
         renderHistory();
         util.toast('已删除该条消息');
@@ -270,7 +270,7 @@
       var userText = userMsg.content || '';
       var atts = (userMsg.attachments || []).slice();
       S.history = S.history.slice(0, userIdx);
-      A.storage.saveHistory(S.history);
+      A.storage.saveHistory(S.history, { replace: true });
       if (S.selecting) {
         Object.keys(S.selectedSet).forEach(function (k) {
           if (+k >= userIdx) delete S.selectedSet[k];
@@ -377,7 +377,7 @@
       if (S.isSharedView || S.isStreaming) return;
       if (idx < 0 || idx >= S.history.length) return;
       S.history = S.history.slice(0, idx);
-      A.storage.saveHistory(S.history);
+      A.storage.saveHistory(S.history, { replace: true });
       if (S.selecting) {
         Object.keys(S.selectedSet).forEach(function (k) {
           if (+k >= idx) delete S.selectedSet[k];
