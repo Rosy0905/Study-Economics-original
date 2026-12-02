@@ -352,7 +352,10 @@
                 if (delta) {
                   S.typeState.acc += delta;
                   S.typeState.target += delta;
-                  if (!S.isPaused) ensureTyping();
+                  /* 页面不在前台时不做逐字动画：后台标签的定时器会被压到很慢，
+                     直接让已显示内容跟上，回来再一次性画出来 */
+                  if (document.hidden) S.typeState.shown = S.typeState.target;
+                  else if (!S.isPaused) ensureTyping();
                 }
               } catch (e) {}
             }
@@ -364,7 +367,8 @@
         if (myToken !== S.streamToken) return;
         S.streamFinished = true;
         if (!S.isPaused) {
-          if (S.typeState.shown.length >= S.typeState.target.length) finalizeStream();
+          if (document.hidden) { S.typeState.shown = S.typeState.target; finalizeStream(); }
+          else if (S.typeState.shown.length >= S.typeState.target.length) finalizeStream();
           else ensureTyping();
         }
       }).catch(function (err) {
@@ -389,6 +393,20 @@
     }
 
     function bindEvents() {
+      /* 回到前台：把后台攒下的内容一次画完，没结束就继续正常动画 */
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) return;
+        var st = S.typeState;
+        if (!S.isStreaming || S.isPaused || !st.bodyEl) return;
+        if (st.shown.length < st.target.length) {
+          st.shown = st.target;
+          st.bodyEl.innerHTML = A.markdown.renderMD(st.shown);
+          if (st.cursor) st.el.appendChild(st.cursor);
+        }
+        if (S.streamFinished) finalizeStream();
+        else ensureTyping();
+        A.messages.scrollToBottom();
+      });
       D.sendBtn.addEventListener('click', function () {
         if (S.isStreaming) {
           if (!S.isPaused) { pauseStream(); return; }

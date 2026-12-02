@@ -127,6 +127,7 @@
       cloudShareCode: null,
       selecting: false,
       selectedSet: {},
+      selectMode: 'share',
       isStreaming: false,
       isPaused: false,
       streamFinished: false,
@@ -325,7 +326,10 @@
       if (D.configEl.classList.contains('hide')) showConfig();
       else if (hasValidCfg()) showChat();
     });
-    D.clearBtn.addEventListener('click', function () {
+    /* 垃圾桶：点一下清空全部，长按才进入勾选删除 */
+    var clearHoldTimer = null;
+    var clearHeld = false;
+    function clearAllDialog() {
       if (S.isSharedView || !S.history.length) return;
       KB.UI.confirm({
         title: '清空对话',
@@ -338,15 +342,40 @@
         A.messages.renderHistory();
         util.toast('已清空对话');
       });
+    }
+    D.clearBtn.addEventListener('pointerdown', function () {
+      clearHeld = false;
+      if (clearHoldTimer) clearTimeout(clearHoldTimer);
+      clearHoldTimer = setTimeout(function () {
+        clearHoldTimer = null;
+        clearHeld = true;
+        if (S.isSharedView || !S.history.length) return;
+        A.share.enterSelectMode('delete');
+      }, 600);
     });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      D.clearBtn.addEventListener(ev, function () {
+        if (clearHoldTimer) { clearTimeout(clearHoldTimer); clearHoldTimer = null; }
+      });
+    });
+    D.clearBtn.addEventListener('click', function () {
+      if (clearHeld) { clearHeld = false; return; }
+      if (S.isSharedView || !S.history.length) return;
+      if (S.selecting) { A.share.exitSelectMode(); return; }
+      clearAllDialog();
+    });
+    D.clearBtn.title = '清空全部（长按多选）';
     D.shareBtn.addEventListener('click', function () {
       if (S.isSharedView) { util.toast('分享链接为只读，无法再分享'); return; }
-      A.share.enterSelectMode();
+      /* 和垃圾桶一致：已经在选择态里再点一次就是退出 */
+      if (S.selecting) { A.share.exitSelectMode(); return; }
+      A.share.enterSelectMode('share');
     });
-    /* 另一个窗口写了历史：界面同步刷新，正在回复时先不动，等本轮结束自己会写 */
+    /* 另一个窗口写了历史：只补新消息，整表重建会先白一下；
+       正在回复时先不动，等本轮结束自己会写 */
     global.addEventListener('kb-ai-history-remote', function () {
       if (S.isStreaming) return;
-      A.messages.renderHistory();
+      A.messages.syncHistory();
     });
     A.context.syncReadCardUI(D.readCardBtn);
     D.readCardBtn.addEventListener('click', function () {

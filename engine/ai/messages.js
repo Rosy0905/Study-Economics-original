@@ -176,6 +176,44 @@
       return div;
     }
 
+    /* 一条历史消息的 DOM：整表重建和增量追加共用同一份 */
+    function buildHistoryNode(m, i) {
+      var div = document.createElement('div');
+      div.className = 'ai-msg ' + (m.role === 'user' ? 'user' : 'ai');
+      div.dataset.idx = i;
+      var copyText = m.content || '';
+      if (m.role === 'user') {
+        if (m.attachments && m.attachments.length) {
+          div.appendChild(A.attach.buildAttachView(m.attachments));
+          copyText = ((m.content || '') ? m.content + '\n' : '') + m.attachments.map(function (a) {
+            return '【附件：' + (a.name || '文件') + '】';
+          }).join('\n');
+        }
+        if (m.content) {
+          var t = document.createElement('div');
+          t.className = 'ai-msg-text';
+          t.textContent = m.content;
+          div.appendChild(t);
+        }
+        div.dataset.q = '1';
+      } else {
+        if (m.reasoning) appendThink(div, m.reasoning, true, m.thinkSeconds);
+        var body = document.createElement('div');
+        body.innerHTML = A.markdown.renderMD(m.content);
+        div.appendChild(body);
+        if (m.sources && m.sources.length) appendSources(div, m.sources);
+      }
+      attachMsgActions(div, copyText, m.role === 'user' ? 'user' : 'ai', i);
+      if (S.selecting && !S.isSharedView) {
+        if (S.selectedSet[i]) div.classList.add('selected');
+        var sbox = document.createElement('div');
+        sbox.className = 'ai-select-box';
+        sbox.innerHTML = ICONS.CHECK;
+        div.appendChild(sbox);
+      }
+      return div;
+    }
+
     function renderHistory() {
       D.msgsEl.innerHTML = '';
       if (!S.history.length) {
@@ -194,46 +232,37 @@
           banner.textContent = cfg.messages.sharedBanner;
           D.msgsEl.appendChild(banner);
         }
-        var div = document.createElement('div');
-        div.className = 'ai-msg ' + (m.role === 'user' ? 'user' : 'ai');
-        div.dataset.idx = i;
-        var copyText = m.content || '';
-        if (m.role === 'user') {
-          if (m.attachments && m.attachments.length) {
-            div.appendChild(A.attach.buildAttachView(m.attachments));
-            copyText = ((m.content || '') ? m.content + '\n' : '') + m.attachments.map(function (a) {
-              return '【附件：' + (a.name || '文件') + '】';
-            }).join('\n');
-          }
-          if (m.content) {
-            var t = document.createElement('div');
-            t.className = 'ai-msg-text';
-            t.textContent = m.content;
-            div.appendChild(t);
-          }
-          div.dataset.q = '1';
-        } else {
-          if (m.reasoning) appendThink(div, m.reasoning, true, m.thinkSeconds);
-          var body = document.createElement('div');
-          body.innerHTML = A.markdown.renderMD(m.content);
-          div.appendChild(body);
-          if (m.sources && m.sources.length) appendSources(div, m.sources);
-        }
-        attachMsgActions(div, copyText, m.role === 'user' ? 'user' : 'ai', i);
-        if (S.selecting && !S.isSharedView) {
-          if (S.selectedSet[i]) div.classList.add('selected');
-          var sbox = document.createElement('div');
-          sbox.className = 'ai-select-box';
-          sbox.innerHTML = ICONS.CHECK;
-          div.appendChild(sbox);
-        }
-        D.msgsEl.appendChild(div);
+        D.msgsEl.appendChild(buildHistoryNode(m, i));
       });
       if (S.isSharedView) {
         try { D.msgsEl.scrollTop = 0; } catch (e) {}
       } else {
         scrollToBottom();
       }
+      A.nav.build();
+    }
+
+    /* 别的窗口同步来新历史时只补新消息，整表重建会先白一下。
+       已渲染的必须是 history 的前缀，对不上就退回整表重建。 */
+    function syncHistory() {
+      if (S.isSharedView || S.selecting || !S.history.length) { renderHistory(); return; }
+      var nodes = [].slice.call(D.msgsEl.querySelectorAll('.ai-msg[data-idx]'));
+      if (!nodes.length) { renderHistory(); return; }
+      var prefix = nodes.length <= S.history.length;
+      for (var i = 0; prefix && i < nodes.length; i++) {
+        if (+nodes[i].dataset.idx !== i) prefix = false;
+      }
+      if (!prefix) { renderHistory(); return; }
+      var streamEl = null;
+      var kids = D.msgsEl.children;
+      for (var k = 0; k < kids.length; k++) {
+        if (kids[k].classList.contains('ai-msg') && !kids[k].dataset.idx &&
+            (kids[k].classList.contains('ai') || kids[k].classList.contains('user'))) { streamEl = kids[k]; break; }
+      }
+      for (var j = nodes.length; j < S.history.length; j++) {
+        D.msgsEl.insertBefore(buildHistoryNode(S.history[j], j), streamEl);
+      }
+      scrollToBottom();
       A.nav.build();
     }
 
@@ -405,6 +434,7 @@
       appendSources: appendSources,
       addMsg: addMsg,
       renderHistory: renderHistory,
+      syncHistory: syncHistory,
       scrollToBottom: scrollToBottom,
       deleteMsgAt: deleteMsgAt,
       regenerateFrom: regenerateFrom,

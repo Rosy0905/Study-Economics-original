@@ -783,6 +783,13 @@
 
           imgPut.then(function (n) {
             if (opt.onImporting) opt.onImporting();
+            /* 导入的是整份历史，删除痕迹跟着作废，否则被删过的消息恢复后仍不显示 */
+            try {
+              var ai = global.KB && KB.AI && KB.AI.instance;
+              if (ai && ai.modules && ai.modules.storage && ai.modules.storage.resetTombstones) {
+                ai.modules.storage.resetTombstones();
+              }
+            } catch (e) {}
 
             /* 有键未写入即不报成功，也不自动刷新：刷新会丢失失败项，无法再核对 */
             if (failed.length) {

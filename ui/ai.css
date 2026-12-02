@@ -122,8 +122,12 @@
 }
 .ai-msg.user .ai-act-copy.copied{background:var(--ai-c055);color:var(--ai-c008);}
 
-/* ---- 选择性分享（仿 DeepSeek：勾选片段再「生成分享」：链接/图片） ---- */
+/* ---- 选择性分享 / 选择并删除（勾选片段再操作：链接、图片、删除） ---- */
 .ai-msgs.selecting .ai-msg{cursor:pointer;}
+/* 整行都可勾：空白处点到哪一行就选哪一条 */
+.ai-msgs.selecting{cursor:pointer;}
+/* 勾选态下收起每条消息的功能按钮，避免误触复制、重新生成、删除 */
+.ai-msgs.selecting .ai-msg-actions{opacity:0 !important;pointer-events:none !important;}
 .ai-select-box{position:absolute;top:7px;left:7px;width:20px;height:20px;border-radius:6px;border:2px solid var(--ai-c056);background:var(--ai-c057);display:none;align-items:center;justify-content:center;z-index:4;transition:background .12s,border-color .12s;}
 .ai-select-box svg{width:13px;height:13px;stroke:var(--ai-c008);opacity:0;transition:opacity .12s;}
 .ai-msgs.selecting .ai-select-box{display:flex;}
@@ -145,6 +149,13 @@
 }
 .ai-share-gen:active{background:var(--ai-c066);}
 .ai-share-gen:disabled{background:var(--ai-c067);cursor:not-allowed;}
+/* 删除模式的确认键：纯红底白字，未勾选时是同色系淡红，不会露出分享的绿 */
+.ai-share-gen.ai-share-danger{background:#d9685e;color:#fff;}
+@media (hover: hover) and (pointer: fine) {
+  .ai-share-gen.ai-share-danger:hover{background:#c85a50;}
+}
+.ai-share-gen.ai-share-danger:active{background:#bd5046;}
+.ai-share-gen.ai-share-danger:disabled{background:#e6b0aa;color:#fff;cursor:not-allowed;}
 .ai-share-cancel{background:transparent;color:var(--ai-c068);}
 @media (hover: hover) and (pointer: fine) {
   .ai-share-cancel:hover{background:var(--ai-c069);box-shadow:0 2px 8px var(--ai-c070);}

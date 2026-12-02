@@ -127,10 +127,22 @@
       }
     }
 
-    function enterSelectMode() {
-      if (!S.history.length) { util.toast('暂无可分享的对话'); return; }
+    /* 选择态同时服务分享与删除：进入前先定好这一轮要做什么 */
+    function modeOf(mode) { return mode === 'delete' ? 'delete' : 'share'; }
+
+    /* 退出时按钮文案要等收起动画结束再复位，免得"删除所选"当场变回"生成分享" */
+    var shareBtnTimer = 0;
+
+    function enterSelectMode(mode) {
+      var next = modeOf(mode);
+      if (!S.history.length) { util.toast(next === 'delete' ? '暂无可删除的对话' : '暂无可分享的对话'); return; }
+      if (shareBtnTimer) { clearTimeout(shareBtnTimer); shareBtnTimer = 0; }
       var firstEnter = !S.selecting;
-      if (firstEnter) { S.selecting = true; S.selectedSet = {}; }
+      if (firstEnter || S.selectMode !== next) {
+        S.selecting = true;
+        S.selectedSet = {};   /* 换用途时不带着上一轮的勾选 */
+        S.selectMode = next;
+      }
       D.msgsEl.classList.add('selecting');
       D.panel.classList.add('ai-selecting');
       D.msgsEl.querySelectorAll('.ai-msg').forEach(function (div) {
@@ -141,14 +153,23 @@
         box.innerHTML = ICONS.CHECK;
         div.appendChild(box);
       });
+      if (D.shareGen) {
+        D.shareGen.textContent = S.selectMode === 'delete' ? '删除所选' : '生成分享';
+        D.shareGen.classList.toggle('ai-share-danger', S.selectMode === 'delete');
+      }
       updateShareCount();
       if (D.shareBar) D.shareBar.classList.add('show');
-      if (firstEnter) util.toast('点选要分享的对话，再点"生成分享"');
+      if (firstEnter) {
+        util.toast(S.selectMode === 'delete'
+          ? '点选要删除的对话，再点"删除所选"'
+          : '点选要分享的对话，再点"生成分享"');
+      }
     }
 
     function exitSelectMode() {
       S.selecting = false;
       S.selectedSet = {};
+      S.selectMode = 'share';
       D.msgsEl.classList.remove('selecting');
       D.panel.classList.remove('ai-selecting');
       D.msgsEl.querySelectorAll('.ai-select-box').forEach(function (b) { b.remove(); });
@@ -157,6 +178,35 @@
       });
       if (D.shareBar) D.shareBar.classList.remove('show');
       if (D.shareAll) D.shareAll.textContent = '全选';
+      if (shareBtnTimer) clearTimeout(shareBtnTimer);
+      shareBtnTimer = setTimeout(function () {
+        shareBtnTimer = 0;
+        if (S.selecting || !D.shareGen) return;
+        D.shareGen.textContent = '生成分享';
+        D.shareGen.classList.remove('ai-share-danger');
+      }, 240);
+    }
+
+    /* 删除所勾选的消息：从后往前删，下标不会错位 */
+    function deleteSelected() {
+      pruneSelection();
+      var idxs = Object.keys(S.selectedSet).map(function (k) { return +k; })
+        .filter(function (n) { return isFinite(n) && n >= 0 && n < S.history.length; })
+        .sort(function (a, b) { return b - a; });
+      if (!idxs.length) { util.toast('先勾选要删除的消息'); return; }
+      var n = idxs.length;
+      KB.UI.confirm({
+        title: '删除所选消息',
+        message: '将删除所选 ' + n + ' 条对话，此操作不可恢复。',
+        okText: '删除', cancelText: '取消', danger: true
+      }).then(function (ok) {
+        if (!ok) return;
+        for (var i = 0; i < idxs.length; i++) S.history.splice(idxs[i], 1);
+        A.storage.saveHistory(S.history, { replace: true });
+        exitSelectMode();
+        A.messages.renderHistory();
+        util.toast('已删除 ' + n + ' 条');
+      });
     }
 
     function pickedMessages() {
@@ -747,11 +797,26 @@
       }
     }
 
+    /* 点空白处也按点击位置找最近的一条消息：气泡窄的时候整行都能勾 */
+    function msgAtPoint(y) {
+      var nodes = D.msgsEl.querySelectorAll('.ai-msg[data-idx]');
+      var near = null;
+      var nearGap = Infinity;
+      for (var i = 0; i < nodes.length; i++) {
+        var r = nodes[i].getBoundingClientRect();
+        if (r.height && y >= r.top && y <= r.bottom) return nodes[i];
+        var gap = y < r.top ? r.top - y : y - r.bottom;
+        if (gap < nearGap) { nearGap = gap; near = nodes[i]; }
+      }
+      return nearGap <= 16 ? near : null;
+    }
+
     function bindEvents() {
       bindManageButton();
       D.msgsEl.addEventListener('click', function (e) {
         if (!S.selecting) return;
         var div = e.target && e.target.closest ? e.target.closest('.ai-msg') : null;
+        if (!div) div = msgAtPoint(e.clientY);
         if (!div) return;
         if (div.classList.contains('sys') || div.classList.contains('err')) return;
         var idx = +div.dataset.idx;
@@ -768,7 +833,10 @@
         }
         updateShareCount();
       });
-      if (D.shareGen) D.shareGen.addEventListener('click', openShareChoice);
+      if (D.shareGen) D.shareGen.addEventListener('click', function () {
+        if (S.selectMode === 'delete') deleteSelected();
+        else openShareChoice();
+      });
       if (D.shareCancel) D.shareCancel.addEventListener('click', exitSelectMode);
       if (D.shareAll) {
         D.shareAll.addEventListener('click', function () {
@@ -791,6 +859,7 @@
       setSharedReadOnly: setSharedReadOnly,
       enterSelectMode: enterSelectMode,
       exitSelectMode: exitSelectMode,
+      deleteSelected: deleteSelected,
       pruneSelection: pruneSelection,
       shiftSelectionAfter: shiftSelectionAfter,
       updateShareCount: updateShareCount,

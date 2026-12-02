@@ -116,6 +116,38 @@
        写不进去只剩一种可能——本机存储真的满了，由存储层明确报出来。
        opt.replace 用于删除、清空、重新生成这类本来就该变短的操作；
        其余写入先与库里最新一份按 id 合并，几个窗口同时对话时不会互相覆盖。 */
+    /* 删除与清空要留痕：别的窗口还存着旧副本，下次保存会把它顶回来。
+       留痕只记 id 与时间，30 天后自然过期；导入备份时整份清掉。 */
+    var TOMB_TTL = 30 * 24 * 3600 * 1000;
+    function readTomb() {
+      var t = readJson(frameKey('deleted'), null);
+      return (t && typeof t === 'object') ? t : {};
+    }
+    function saveTomb(t) {
+      try { writeRaw(frameKey('deleted'), JSON.stringify(t)); } catch (e) {}
+    }
+    function pruneTomb(t) {
+      var now = Date.now();
+      var ids = Object.keys(t);
+      for (var i = 0; i < ids.length; i++) {
+        if (ids[i].charAt(0) === '_') continue;
+        if (now - (+t[ids[i]] || 0) > TOMB_TTL) delete t[ids[i]];
+      }
+      var left = Object.keys(t).filter(function (k) { return k.charAt(0) !== '_'; });
+      if (left.length > 800) {
+        left.sort(function (a, b) { return (+t[a] || 0) - (+t[b] || 0); });
+        for (var j = 0; j < left.length - 800; j++) delete t[left[j]];
+      }
+      return t;
+    }
+    function tombBlocked(m, t) {
+      if (!m || !m.id) return false;
+      return !!t[m.id];
+    }
+    function resetTombstones() {
+      try { global.localStorage.removeItem(frameKey('deleted')); } catch (e) {}
+    }
+
     function saveHistory(history, opt) {
       if (S.isSharedView) return false;
       var list = Array.isArray(history) ? history : [];
@@ -123,6 +155,20 @@
       if (Array.isArray(S.history) && S.history !== merged) {
         S.history.length = 0;
         for (var i = 0; i < merged.length; i++) S.history.push(merged[i]);
+      }
+      /* 覆盖写：把这次不见了的 id 记成删除痕迹，清空则记一个时间点 */
+      if (opt && opt.replace) {
+        var stored = null;
+        try { stored = KB.Store ? KB.Store.get('ai', 'history', null) : null; } catch (e) {}
+        if (!Array.isArray(stored)) stored = [];
+        var tomb = pruneTomb(readTomb());
+        var keep = Object.create(null);
+        for (var a = 0; a < list.length; a++) if (list[a] && list[a].id) keep[list[a].id] = 1;
+        var now = Date.now();
+        for (var b = 0; b < stored.length; b++) {
+          if (stored[b] && stored[b].id && !keep[stored[b].id]) tomb[stored[b].id] = now;
+        }
+        saveTomb(tomb);
       }
       var ok;
       if (KB.Store) {
@@ -149,15 +195,20 @@
         Math.random().toString(36).slice(2, 8);
     }
 
-    /* 每条消息带 id：并集去重、内容取新，顺序以库里已有的为准，新消息接在末尾 */
+    /* 每条消息带 id：并集去重、内容取新，顺序以库里已有的为准，新消息接在末尾。
+       删除痕迹里有的消息不再回来，清空之后更早的消息也不再回填。 */
     function mergeHistory(list) {
       for (var i = 0; i < list.length; i++) {
         if (list[i] && !list[i].id) list[i].id = newId();
       }
+      var tomb = readTomb();
       var cur = null;
       try { cur = KB.Store ? KB.Store.get('ai', 'history', null) : null; } catch (e) {}
-      if (!Array.isArray(cur) || !cur.length) return list.slice();
-      var out = cur.slice();
+      if (!Array.isArray(cur) || !cur.length) {
+        return list.filter(function (m) { return !tombBlocked(m, tomb); });
+      }
+      var out = [];
+      for (var c = 0; c < cur.length; c++) if (!tombBlocked(cur[c], tomb)) out.push(cur[c]);
       var pos = Object.create(null);
       for (var j = 0; j < out.length; j++) {
         if (out[j] && !out[j].id) out[j].id = newId();
@@ -166,6 +217,7 @@
       for (var k = 0; k < list.length; k++) {
         var m = list[k];
         if (!m) continue;
+        if (tombBlocked(m, tomb)) continue;
         if (m.id && pos[m.id] !== undefined) out[pos[m.id]] = m;
         else out.push(m);
       }
@@ -221,6 +273,7 @@
       autoUpgradeSystem: autoUpgradeSystem,
       loadHistory: loadHistory,
       saveHistory: saveHistory,
+      resetTombstones: resetTombstones,
       applySavedSize: applySavedSize,
       saveSize: saveSize
     };
