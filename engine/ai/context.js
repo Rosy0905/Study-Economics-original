@@ -47,6 +47,16 @@
       return q ? ('（无标签）' + q.slice(0, 30)) : '（无标签卡片）';
     }
 
+    /* 取一段富文本的文字，公式按源码计一份。 */
+    function textOf(el) {
+      if (!el) return '';
+      var E = (window.KB && KB.Editor) || null;
+      if (E && E.mathTextOf) {
+        try { return E.mathTextOf(el); } catch (e) {}
+      }
+      return el.textContent || '';
+    }
+
     function readCard(card, withAnswer) {
       var a = adp();
       if (a && a.read) {
@@ -60,18 +70,18 @@
         } catch (e) {}
       }
       var qEl = card.querySelector(C.questionSelector);
-      var q = (qEl ? qEl.textContent : '').trim();
+      var q = textOf(qEl).trim();
       var label = cardLabel(card);
       var ans = '', note = '';
       /* 答案未遮罩时读取答案 */
       if (withAnswer) {
         var aEl = card.querySelector(C.answerSelector);
         var masked = aEl && aEl.closest(C.maskSelector);
-        if (aEl && !masked) ans = aEl.textContent.trim();
+        if (aEl && !masked) ans = textOf(aEl).trim();
         /* 笔记按自身展开态读取 */
         var nEl = card.querySelector(C.noteSelector);
         if (nEl && nEl.closest(C.openSelector)) {
-          note = nEl.textContent.trim();
+          note = textOf(nEl).trim();
           if (note.indexOf(C.notePlaceholder) > -1) note = '';
         }
       }

@@ -187,7 +187,7 @@
     var toastTimer = null;
     var renamingName = null;
     var editorChapter = '';   // 编辑弹层里当前选中的章节
-    var indentTouched = false;   // 新建卡时用户是否手动点过缩进勾选框
+    var indentTouched = false;   // 新建卡时是否手动点过缩进勾选框
     var aiImpPairs = [];      // [{q, a}] 从 AI 对话里配好的一问一答
     var aiImpPicked = new Set();
 
@@ -218,6 +218,9 @@
     function makeMathHost(src, disp, fallback) {
         var span = document.createElement('span');
         span.className = 'katex-host';
+        /* 存住源码与是否独立成行，还原时才知道该写 $...$ 还是 $$...$$ */
+        span.setAttribute('data-tex', src);
+        if (disp) span.setAttribute('data-disp', '1');
         try {
             span.innerHTML = window.katex.renderToString(src, {
                 displayMode: disp,
@@ -585,7 +588,7 @@
         renderChapterTrigger();
         if (editingId) return;
         /* 新建卡尚未提交时，章节一换就把勾选框同步成该章默认值；
-           用户已手动点过则以手动为准，不再被章节覆盖。 */
+           已手动点过则以手动为准，不再被章节覆盖。 */
         if (!indentTouched) {
             var on = M.getIndentDefault(editorSubject(), editorChapter);
             indentInput.checked = on;
@@ -1339,6 +1342,122 @@
     /* ============================================================
        编辑弹层
        ============================================================ */
+
+    /* 答案区两种状态：光标不在框里显示渲染结果，点进框显示 $...$ 源码，离框再渲染回去。
+       只替换公式节点，其余 DOM 不动，光标落在点中的位置。 */
+    var answerBlurTimer = 0;
+
+    function answerIsEditing() {
+        return answerEditor.getAttribute('contenteditable') === 'true';
+    }
+    function answerPointRange(x, y) {
+        try {
+            if (document.caretRangeFromPoint) {
+                var r = document.caretRangeFromPoint(x, y);
+                if (r) return r;
+            }
+            if (document.caretPositionFromPoint) {
+                var p = document.caretPositionFromPoint(x, y);
+                if (p) {
+                    var rr = document.createRange();
+                    rr.setStart(p.offsetNode, p.offset);
+                    rr.collapse(true);
+                    return rr;
+                }
+            }
+        } catch (e) {}
+        return null;
+    }
+    /* 把 .katex-host 换回源码文本，返回与之顺序一一对应的文本节点 */
+    function answerDeflateTracked(root) {
+        var out = [];
+        root.querySelectorAll('.katex-host').forEach(function (host) {
+            var tex = host.getAttribute('data-tex');
+            if (!tex) { out.push(null); return; }
+            var disp = host.getAttribute('data-disp') === '1';
+            var txt = document.createTextNode(disp ? ('$$' + tex + '$$') : ('$' + tex + '$'));
+            if (host.parentNode) { host.parentNode.replaceChild(txt, host); out.push(txt); }
+        });
+        return out;
+    }
+    function answerLocate(ed, r) {
+        if (!r || !r.startContainer || !ed.contains(r.startContainer)) return null;
+        var hosts = ed.querySelectorAll('.katex-host');
+        for (var i = 0; i < hosts.length; i++) {
+            if (hosts[i].contains(r.startContainer)) return { host: i };
+        }
+        return { node: r.startContainer, offset: r.startOffset };
+    }
+    function answerPutCaret(node, offset) {
+        if (!node || !node.parentNode) return;
+        try {
+            var len = node.nodeValue ? node.nodeValue.length : 0;
+            var r = document.createRange();
+            r.setStart(node, Math.max(0, Math.min(offset, len)));
+            r.collapse(true);
+            var sel = window.getSelection();
+            if (!sel) return;
+            sel.removeAllRanges();
+            sel.addRange(r);
+        } catch (e) {}
+    }
+    function answerPutCaretEnd() {
+        var r = document.createRange();
+        r.selectNodeContents(answerEditor);
+        r.collapse(false);
+        var sel = window.getSelection();
+        if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+    }
+    /* 把一段 HTML 里已渲染的公式还原成 $...$ 源码，没有源码标记的从排版注记里取。 */
+    function deflateAnswerHtml(html) {
+        var box = document.createElement('div');
+        box.innerHTML = String(html || '');
+        Array.prototype.slice.call(box.querySelectorAll('.katex-host, .katex')).forEach(function (el) {
+            if (!box.contains(el)) return;
+            var tex = el.getAttribute('data-tex');
+            var disp = el.getAttribute('data-disp') === '1';
+            if (!tex) {
+                var an = el.querySelector('annotation[encoding="application/x-tex"]');
+                if (an) tex = an.textContent;
+            }
+            if (!tex) return;
+            var txt = document.createTextNode(disp ? ('$$' + tex + '$$') : ('$' + tex + '$'));
+            el.parentNode.replaceChild(txt, el);
+        });
+        return box.innerHTML;
+    }
+    function showAnswerPreview() {
+        clearTimeout(answerBlurTimer);
+        answerEditor.setAttribute('contenteditable', 'false');
+        answerEditor.classList.add('is-preview');
+        try { renderMathIn(answerEditor); } catch (e) {}
+    }
+    /* x/y 为空表示不是鼠标点进来的，光标放到末尾 */
+    function enterAnswerEditing(x, y) {
+        if (answerIsEditing()) return;
+        clearTimeout(answerBlurTimer);
+        var r = (x == null) ? null : answerPointRange(x, y);
+        var info = r ? answerLocate(answerEditor, r) : null;
+        answerEditor.setAttribute('contenteditable', 'true');
+        answerEditor.classList.remove('is-preview');
+        try { answerEditor.focus({ preventScroll: true }); }
+        catch (e) { try { answerEditor.focus(); } catch (e2) {} }
+        if (!answerEditor.querySelector('.katex-host')) {
+            if (info && info.node) answerPutCaret(info.node, info.offset);
+            else answerPutCaretEnd();
+            return;
+        }
+        var made = answerDeflateTracked(answerEditor);
+        if (info && info.host !== undefined) {
+            var t = made[info.host];
+            if (t) answerPutCaret(t, t.nodeValue.length);   /* 点在公式里 → 光标落到源码末尾 */
+        } else if (info && info.node) {
+            answerPutCaret(info.node, info.offset);         /* 点在文字里 → 原地 */
+        } else {
+            answerPutCaretEnd();
+        }
+    }
+
     function openEditor(id) {
         editingId = id || null;
         clearImgSelection();
@@ -1358,10 +1477,11 @@
             /* 手动设过缩进的卡在勾选框前带一枚「手动」，说明它不跟章节默认值走 */
             indentManualTag.hidden = !c.indentManual;
             questionInput.value = c.question || '';
-            /* 载入时洗掉表格内联宽度 */
+            /* 载入前把已渲染的公式还原成 $...$ 源码，表格内联宽度一并洗掉 */
+            var loadedHtml = deflateAnswerHtml(c.answerHtml || '');
             answerEditor.innerHTML = (KB.Editor && KB.Editor.stripTableWidthsHtml)
-                ? KB.Editor.stripTableWidthsHtml(c.answerHtml || '')
-                : (c.answerHtml || '');
+                ? KB.Editor.stripTableWidthsHtml(loadedHtml)
+                : loadedHtml;
             subjectSelect.value = (SUBJECTS.indexOf(c.subject) >= 0) ? c.subject : SUBJECTS[0];
             setEditorChapter(c.chapter || '');
         } else {
@@ -1395,12 +1515,15 @@
         answerEditor.classList.toggle('flush', !indentInput.checked);
         editorOverlay.classList.add('show');
         lockBody(true);
+        /* 默认显示渲染结果，光标进框才切源码 */
+        showAnswerPreview();
         /* 新建时直接聚焦题目输入框，不给分类下拉自动对焦 */
         if (!id) setTimeout(function () { questionInput.focus(); }, 60);
     }
 
     function closeEditor() {
         if (KB.Editor && KB.Editor.discardPending) KB.Editor.discardPending(answerEditor);
+        clearTimeout(answerBlurTimer);
         editorOverlay.classList.remove('show');
         if (!anyOverlayOpen()) lockBody(false);
         clearImgSelection();
@@ -1421,8 +1544,9 @@
     }
     function getAnswerHtml() {
         if (isEditorEmpty()) return '';
+        var raw = deflateAnswerHtml(answerEditor.innerHTML);
         var tmp = document.createElement('div');
-        tmp.innerHTML = answerEditor.innerHTML;
+        tmp.innerHTML = raw;
         tmp.querySelectorAll('img.selected').forEach(function (i) { i.classList.remove('selected'); });
         /* 保存前洗掉表格内联宽度 */
         if (KB.Editor && KB.Editor.stripTableInlineWidths) KB.Editor.stripTableInlineWidths(tmp);
@@ -1503,6 +1627,33 @@
     closeModalBtn.addEventListener('click', closeEditor);
     cancelBtn.addEventListener('click', closeEditor);
     saveBtn.addEventListener('click', saveCard);
+
+    /* 预览态点框内任意位置：进编辑态，光标落在点中的地方（点图片也一次到位） */
+    answerEditor.addEventListener('click', function (e) {
+        if (answerIsEditing()) return;
+        enterAnswerEditing(e.clientX, e.clientY);
+    });
+    /* 离框：焦点既不在编辑器也不在工具栏时，回到渲染态 */
+    answerEditor.addEventListener('blur', function () {
+        clearTimeout(answerBlurTimer);
+        answerBlurTimer = setTimeout(function () {
+            if (!answerIsEditing()) return;
+            var act = document.activeElement;
+            if (act && (answerEditor.contains(act) || (act.closest && act.closest('.editor-tools')))) return;
+            showAnswerPreview();
+        }, 120);
+    });
+    /* 点工具栏按钮不算离框，命令仍落在编辑器上 */
+    var editorToolsEl = document.querySelector('.editor-tools');
+    if (editorToolsEl) {
+        editorToolsEl.addEventListener('mousedown', function (e) {
+            var btn = e.target.closest && e.target.closest('button');
+            if (!btn) return;
+            e.preventDefault();
+            clearTimeout(answerBlurTimer);
+            if (!answerIsEditing()) enterAnswerEditing(null, null);
+        }, true);
+    }
 
     hasImgInput.addEventListener('change', function () {
         hasImgToggle.classList.toggle('active', this.checked);
@@ -2647,7 +2798,7 @@
        ------------------------------------------------------------
        读的是 AI 答疑助手那份对话历史，与助手同源：26/11/10 起它存在
        IndexedDB 内容层（键 {前缀}:{项目}:ai:history），本页与子页同源即可。
-       按「一问一答」配成一张卡片：题目取用户提问，答案取 AI 回复。
+       按「一问一答」配成一张卡片：题目取提问，答案取 AI 回复。
        ============================================================ */
 
     function oneLine(s) {

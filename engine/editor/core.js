@@ -388,6 +388,22 @@
         } catch (e) { return raw; }
     }
 
+    /* 一段富文本的纯文字：公式按源码算一份，块级元素之间补换行。 */
+    function mathTextOf(el) {
+        if (!el) return '';
+        var box = el.cloneNode(true);
+        Array.prototype.slice.call(box.querySelectorAll('p,div,li,h1,h2,h3,h4,h5,h6,blockquote,tr'))
+            .forEach(function (b) {
+                if (b.parentNode) b.appendChild(doc.createTextNode('\n'));
+            });
+        Array.prototype.slice.call(box.querySelectorAll('td,th')).forEach(function (c) {
+            if (c.parentNode) c.appendChild(doc.createTextNode(' '));
+        });
+        flattenMath(box);
+        return (box.textContent || '').replace(/[ \t\u00a0]+/g, ' ')
+            .replace(/\s*\n\s*/g, '\n').trim();
+    }
+
     /* 统一门面：页面装配层只认 KB.Editor，不直接摸内核实现 */
     KB.Editor = KB.EditorCore = {
         escapeHtml: escapeHtml,
@@ -405,6 +421,7 @@
         discardPending: discardPending,
         flushPending: flushPending,
         sanitizePastedHtml: sanitizePastedHtml,
+        mathTextOf: mathTextOf,
         stripTableInlineWidths: stripTableInlineWidths,
         stripTableWidthsHtml: stripTableWidthsHtml
     };
