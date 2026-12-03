@@ -187,7 +187,7 @@
     var toastTimer = null;
     var renamingName = null;
     var editorChapter = '';   // 编辑弹层里当前选中的章节
-    var indentTouched = false;   // 新建卡时是否手动点过缩进勾选框
+    var indentTouched = false;   // 新建卡时用户是否手动点过缩进勾选框
     var aiImpPairs = [];      // [{q, a}] 从 AI 对话里配好的一问一答
     var aiImpPicked = new Set();
 
@@ -588,7 +588,7 @@
         renderChapterTrigger();
         if (editingId) return;
         /* 新建卡尚未提交时，章节一换就把勾选框同步成该章默认值；
-           已手动点过则以手动为准，不再被章节覆盖。 */
+           用户已手动点过则以手动为准，不再被章节覆盖。 */
         if (!indentTouched) {
             var on = M.getIndentDefault(editorSubject(), editorChapter);
             indentInput.checked = on;
@@ -2798,7 +2798,7 @@
        ------------------------------------------------------------
        读的是 AI 答疑助手那份对话历史，与助手同源：26/11/10 起它存在
        IndexedDB 内容层（键 {前缀}:{项目}:ai:history），本页与子页同源即可。
-       按「一问一答」配成一张卡片：题目取提问，答案取 AI 回复。
+       按「一问一答」配成一张卡片：题目取用户提问，答案取 AI 回复。
        ============================================================ */
 
     function oneLine(s) {

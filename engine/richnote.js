@@ -83,9 +83,8 @@
     function isPriceLike(expr) {
         var e = String(expr || '').trim();
         if (!e) return false;
-        if (/^[-+]?[\d\s,\.]+%?$/.test(e)) return true;
         if (/^[\u4e00-\u9fa5]{1,8}$/.test(e)) return true;
-        if (/^[-+]?\d[\d\s,\.]*[-+*/~～→—–]?$/.test(e)) return true;
+        if (/^[-+]?\d[\d\s,\.]*[-+*/~～→—–]$/.test(e)) return true;
         if (/^[-+]?\d[\d\s,\.]*[\u4e00-\u9fa5]{1,4}$/.test(e)) return true;
         if (/^[¥￥$]\s*[\d\s,\.]+$/.test(e)) return true;
         if (/^USD\s*[\d\s,\.]+$/i.test(e)) return true;
