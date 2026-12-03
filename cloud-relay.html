@@ -173,7 +173,7 @@ window.onerror = function (m) {
       if (r && r.error) { opFail(opId, r.error.message || r.error); return; }
       /* 上传成功后顺手清掉超出保留份数的旧快照，省得来源页为这件事再开一次窗口 */
       if (fn === 'snap_upload' && args.p_code) {
-        var prune = cloud.database.rpc('snap_prune', { p_code: args.p_code, p_keep: 5 }).catch(function () {});
+        var prune = Promise.resolve(cloud.database.rpc('snap_prune', { p_code: args.p_code, p_keep: 5 })).catch(function () {});
         Promise.race([prune, new Promise(function (done) { setTimeout(done, 3000); })]).then(function () {
           opReply(opId, true, r && 'data' in r ? r.data : r);
           closeSoon(200);
