@@ -79,6 +79,20 @@
         renderMathSegments(root);
     }
 
+    /* $ 在笔记里也是金额符号，纯数字片段一律不当公式，避免 $100-$200 被吞成 100−200 */
+    function isPriceLike(expr) {
+        var e = String(expr || '').trim();
+        if (!e) return false;
+        if (/^[-+]?[\d\s,\.]+%?$/.test(e)) return true;
+        if (/^[\u4e00-\u9fa5]{1,8}$/.test(e)) return true;
+        if (/^[-+]?\d[\d\s,\.]*[-+*/~～→—–]?$/.test(e)) return true;
+        if (/^[-+]?\d[\d\s,\.]*[\u4e00-\u9fa5]{1,4}$/.test(e)) return true;
+        if (/^[¥￥$]\s*[\d\s,\.]+$/.test(e)) return true;
+        if (/^USD\s*[\d\s,\.]+$/i.test(e)) return true;
+        if (/^\d[\d\s,\.]*\s+[a-z]+\s*$/i.test(e)) return true;
+        return false;
+    }
+
     function makeMathHost(src, disp, fallback) {
         var span = document.createElement('span');
         span.className = 'katex-host';
@@ -151,7 +165,9 @@
                     var to = locate(hit.index + hit[0].length);
                     if (!from || !to) continue;
                     var disp = hit[1] !== undefined;
-                    var host = makeMathHost(disp ? hit[1] : hit[2], disp, hit[0]);
+                    var expr = disp ? hit[1] : hit[2];
+                    if (isPriceLike(expr)) continue;
+                    var host = makeMathHost(expr, disp, hit[0]);
                     var range = document.createRange();
                     range.setStart(from.node, from.offset);
                     range.setEnd(to.node, to.offset);
