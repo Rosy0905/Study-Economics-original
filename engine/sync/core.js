@@ -803,6 +803,22 @@
               return;
             }
 
+            /* 导入含 AI 历史时借助手的整份替换保存走一次广播：
+               其它开着 AI 面板的窗口收到即换上新历史，不必等手动刷新；
+               不广播的话旧窗口仍持旧列表，下次保存还会把旧内容并回去 */
+            try {
+              var histKey = null;
+              Object.keys(write).forEach(function (k) {
+                if (!histKey && bucketOf(k) === 'aiHistory') histKey = k;
+              });
+              var ai = global.KB && KB.AI && KB.AI.instance;
+              if (histKey && ai && ai.modules && ai.modules.storage && ai.modules.storage.saveHistory) {
+                var hist = null;
+                try { hist = JSON.parse(write[histKey]); } catch (e) {}
+                if (Array.isArray(hist)) ai.modules.storage.saveHistory(hist, { replace: true });
+              }
+            } catch (e) {}
+
             var msg = '已导入 ' + okCount + ' 条记录';
             if (n) msg += '、' + n + ' 张图片';
             if (items.length && n < items.length) {

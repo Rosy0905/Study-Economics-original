@@ -165,13 +165,19 @@
         if (!win) { resolve({ ok: false, error: '弹窗被浏览器拦截，请允许弹窗后重试' }); return; }
         var opId = randStr(12);
         var done = false;
+        /* 大备份走体量动态超时：按 250KB/s 保守估算传输时间再留装载与修剪余量，
+           避免慢网传大快照时前端先掐线、云端却写入成功的假超时 */
+        var timeoutMs = op.timeoutMs || OP_TIMEOUT;
         var timer = global.setTimeout(function () {
           if (done) return;
           done = true;
           global.removeEventListener('message', onMsg);
           try { win.close(); } catch (e) {}
-          resolve({ ok: false, error: '云端操作超时，请检查网络后重试' });
-        }, OP_TIMEOUT);
+          var msg = op.kind === 'uploadSnapshot'
+            ? '上传超时，云端可能已保存，请刷新快照列表确认后再决定是否重试'
+            : '云端操作超时，请检查网络后重试';
+          resolve({ ok: false, error: msg });
+        }, timeoutMs);
         /* 中转页被挡、加载失败或迟迟不回话时提前收尾，不把白窗挂到超时 */
         var readyTimer = global.setTimeout(function () {
           if (done) return;
@@ -390,7 +396,9 @@
           return { ok: false, error: String((e && e.message) || e) };
         });
       } else {
-        task = relayOp({ kind: 'uploadSnapshot', args: args });
+        /* 上传按体量放宽超时：基础 20s + 每 250KB 加 1s + 修剪与装载 10s 余量 */
+        var uploadTimeoutMs = OP_TIMEOUT + Math.ceil(bytes / 250000) * 1000 + 10000;
+        task = relayOp({ kind: 'uploadSnapshot', args: args, timeoutMs: uploadTimeoutMs });
       }
       return task.then(function (res) {
         if (!res.ok) return res;

@@ -133,12 +133,17 @@ window.onerror = function (m) {
     clearTimeout(idleTimer);
     clearInterval(orphanTimer);
 
-    /* 云函数卡住时自己收尾，别让窗口一直挂着等来源页超时 */
+    /* 云函数卡住时自己收尾，别让窗口一直挂着等来源页超时；
+       上传按体量放宽，与来源页 cloud.js 的动态超时同一公式，确保中转页不先断线 */
     clearTimeout(window.__opTimer);
+    var opTimerMs = 45000;
+    if (op.kind === 'uploadSnapshot' && op.args && Number(op.args.p_bytes) > 0) {
+      opTimerMs = Math.max(45000, 20000 + Math.ceil(Number(op.args.p_bytes) / 250000) * 1000 + 10000);
+    }
     window.__opTimer = setTimeout(function () {
       opFail(opId, '云端响应超时，请重试');
       closeSoon(200);
-    }, 45000);
+    }, opTimerMs);
 
     /* 通用 RPC 透传：每种操作对应一个强制验码的云端函数，参数校验在服务端 */
     var RPC_KINDS = {
