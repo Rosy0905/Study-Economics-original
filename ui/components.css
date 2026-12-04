@@ -1007,6 +1007,8 @@ body.st-on:not([data-answer-mode='book']) .toggle-hint { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .cbtn-export:hover { filter: brightness(1.05); }
 }
+.cbtn-export:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+.cbtn-export:disabled:hover { filter: none; }
 
 /* ================= 云端备份弹层（面板 + 快照列表） =================
    骨架与清除/导出弹层共用 .dlg-*（标题描述保持居中）；

@@ -194,6 +194,9 @@
 
       function endsWith(s, tail) { return s.length >= tail.length && s.slice(-tail.length) === tail; }
 
+      /* 没有数据类可导时的提示：图片按正文引用筛，没有正文就一张也带不走 */
+      var NO_DATA_TIP = '请至少勾选一类数据，图片跟着正文一起导出';
+
       function bucketOf(k) {
         var i;
         for (i = 0; i < AI_HIST_TAILS.length; i++) if (endsWith(k, AI_HIST_TAILS[i])) return 'aiHistory';
@@ -346,7 +349,7 @@
         });
       }
 
-      /* 图床不可用、或库里一张图都没有时，整条禁用并取消勾选 */
+      /* 图床不可用、或本项目一张图都没有时，整条禁用并取消勾选 */
       function syncImageOption() {
         var n = (imgEntries || []).length;
         var none = imgState === 'off' || (imgState === 'ok' && n === 0);
@@ -360,19 +363,42 @@
         }
       }
 
+      /* 图片跟着学习数据：勾上图片就把学习数据一并勾上，
+         免得出现「勾了图片、勾了 AI 历史，却一张图都没带走」的组合 */
+      function onImagesChange() {
+        if (!expImages || !expImages.checked || !expStudy) return;
+        if (expStudy.checked) return;
+        expStudy.checked = true;
+        refreshSize();
+      }
+
+      /* 没有勾任何数据类（只剩图片）时导出按钮置灰：图片没有正文可依附，
+         点下去也只会得到一句提示 */
+      function syncExportBtn() {
+        if (!expOk) return;
+        var o = currentOpts();
+        expOk.disabled = !(o.study || o.config || o.history);
+      }
+
       function refreshSize() {
         if (!expSize) return;
+        syncExportBtn();
         if (imgState === 'loading') {
           expSize.textContent = '正在统计内容大小…';
           return;
         }
         var bytes;
         try { bytes = measurePayload(currentOpts()); }
-        catch (err) { expSize.textContent = '请至少勾选一类有数据的内容'; return; }
+        catch (err) {
+          expSize.textContent = (err && err.message === NO_DATA_TIP)
+            ? NO_DATA_TIP : '统计失败，重试一次';
+          return;
+        }
         expSize.innerHTML = '预计文件大小约 <b>' + esc(fmtBytes(bytes)) + '</b>';
       }
 
-      if (expImages) expImages.addEventListener('change', refreshSize);
+      if (expStudy) expStudy.addEventListener('change', refreshSize);
+      if (expImages) expImages.addEventListener('change', onImagesChange);
       if (expConfig) expConfig.addEventListener('change', refreshSize);
       if (expHistory) expHistory.addEventListener('change', refreshSize);
 
@@ -403,7 +429,7 @@
           } catch (e) {}
         });
         var keys = Object.keys(data);
-        if (!keys.length) throw new Error('请至少勾选一类有数据的内容');
+        if (!keys.length) throw new Error(NO_DATA_TIP);
         return { data: data, keys: keys };
       }
 

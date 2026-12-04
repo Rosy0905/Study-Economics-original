@@ -42,6 +42,63 @@
   /* 同步码行：事件委托绑定，脚本加载即生效，不依赖面板挂载时序 */
   var EYE_OPEN = "<svg viewBox='0 0 20 14' width='18' height='13' aria-hidden='true'><path d='M1.5 7C3.6 3.4 6.6 1.5 10 1.5s6.4 1.9 8.5 5.5C16.4 10.6 13.4 12.5 10 12.5S3.6 10.6 1.5 7z' fill='none' stroke='currentColor' stroke-width='1.3' stroke-linejoin='round'/><circle cx='10' cy='7' r='2.6' fill='none' stroke='currentColor' stroke-width='1.3'/></svg>";
   var EYE_OFF = "<svg viewBox='0 0 20 14' width='18' height='13' aria-hidden='true'><path d='M1.5 7C3.6 3.4 6.6 1.5 10 1.5s6.4 1.9 8.5 5.5C16.4 10.6 13.4 12.5 10 12.5S3.6 10.6 1.5 7z' fill='none' stroke='currentColor' stroke-width='1.3' stroke-linejoin='round'/><circle cx='10' cy='7' r='2.6' fill='none' stroke='currentColor' stroke-width='1.3'/><path d='M3.5 12L16.5 2' stroke='currentColor' stroke-width='1.3' stroke-linecap='round'/></svg>";
+  /* 长按「应用」：弹窗确认后把同步码改回本机最初的那个 */
+  var LP_MS = 600;
+  var lpTimer = 0;
+  var lpFired = false;
+
+  /* 弹窗里只露头尾各几位：位数随码长收，8 位的手填码不会整串露出来 */
+  function shortCode(code) {
+    var s = String(code || '');
+    var n = Math.max(1, Math.min(4, Math.floor(s.length / 3)));
+    return s.slice(0, n) + '…' + s.slice(-n);
+  }
+
+  function restoreOriginDialog() {
+    if (!KB.CloudBackup || !KB.CloudBackup.available) { say('云端组件未就绪，请刷新页面后重试'); return; }
+    var origin = KB.CloudBackup.originCode ? KB.CloudBackup.originCode() : '';
+    var cur = KB.CloudBackup.ownerCode();
+    if (!origin) { say('本机没有记录原始同步码'); return; }
+    if (origin === cur) { say('当前已在用原始同步码'); return; }
+    KB.UI.confirm({
+      title: '恢复本机原始同步码',
+      message: '把同步码改回本机最初的那个（' + shortCode(origin) +
+        '）。云端按码分账，改回后看到的是那个码下的快照与分享清单。',
+      okText: '恢复', cancelText: '取消'
+    }).then(function (ok) {
+      if (!ok) return;
+      Promise.resolve(KB.CloudBackup.restoreOriginCode()).then(function (r) {
+        if (!r || !r.ok) { say('恢复失败：' + ((r && r.error) || '请稍后重试')); return; }
+        var inp = document.getElementById('cloudCodeInput');
+        if (inp) { inp.value = r.code; inp.classList.add('masked'); }
+        var eyeEl = document.getElementById('cloudCodeEye');
+        if (eyeEl) eyeEl.innerHTML = EYE_OFF;
+        say('已恢复本机原始同步码');
+        if (panelRefresh) panelRefresh();
+      }, function (err) {
+        say('恢复失败：' + ((err && err.message) || '请稍后重试'));
+      });
+    });
+  }
+
+  document.addEventListener('pointerdown', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var btn = t.closest('#cloudCodeApply');
+    if (!btn || btn.disabled) return;
+    lpFired = false;
+    if (lpTimer) clearTimeout(lpTimer);
+    lpTimer = setTimeout(function () { lpTimer = 0; lpFired = true; restoreOriginDialog(); }, LP_MS);
+  });
+
+  ['pointerup', 'pointercancel'].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      var t = e.target;
+      if (!t || !t.closest || !t.closest('#cloudCodeApply')) return;
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
+    });
+  });
+
   document.addEventListener('click', function (e) {
     var t = e.target;
     if (!t || !t.closest) return;
@@ -57,6 +114,9 @@
     }
     var apply = t.closest('#cloudCodeApply');
     if (!apply) return;
+    if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
+    /* 长按已经走过恢复流程，松手带来的这次点击不再当作「应用」 */
+    if (lpFired) { lpFired = false; return; }
     if (!KB.CloudBackup || !KB.CloudBackup.available) { say('云端组件未就绪，请刷新页面后重试'); return; }
     var input = document.getElementById('cloudCodeInput');
     if (!input) return;

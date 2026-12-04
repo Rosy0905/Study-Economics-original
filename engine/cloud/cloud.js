@@ -37,6 +37,8 @@
   /* 归属码：备份与分享清单的唯一身份，存 localStorage；数据库函数强制验码 */
   var CODE_STORAGE = 'eco_cloud_code_v1';
   var LEGACY_KEY_STORAGE = 'eco_cloud_device_key_v1';
+  /* 本机最初分到的那个码：换码只改当前码，这份另存不动，用于改回来 */
+  var ORIGIN_CODE_STORAGE = 'eco_cloud_code_origin_v1';
 
   /* 设备标识：id 用来认出"这份是本机上传的"，name 可改，系统与浏览器从 UA 读 */
   var DEV_ID_STORAGE = 'eco_cloud_device_id_v1';
@@ -103,6 +105,17 @@
     } catch (e) { return randStr(24); }
   }
 
+  /* 本机最初分到的码：第一次读到时顺手记下，之后无论换几次码都不动它 */
+  function originCode() {
+    try {
+      var o = global.localStorage.getItem(ORIGIN_CODE_STORAGE);
+      if (o && /^[A-Za-z0-9]{8,64}$/.test(o)) return o;
+      var c = ownerCode();
+      global.localStorage.setItem(ORIGIN_CODE_STORAGE, c);
+      return c;
+    } catch (e) { return ownerCode(); }
+  }
+
   function create(cloudCfg) {
     var cfg = cloudCfg;
     var cloud = null;
@@ -132,10 +145,20 @@
     /* 换归属码：只改本机存储的码。云端按码分账，旧码下的数据留在旧码，不做迁移 */
     function setOwnerCode(code) {
       if (!/^[A-Za-z0-9]{8,64}$/.test(String(code || ''))) return Promise.resolve({ ok: false, error: '码格式无效' });
+      originCode();   /* 先记下最初的码，再写新码 */
       try {
         global.localStorage.setItem(CODE_STORAGE, code);
         return Promise.resolve({ ok: true });
       } catch (e) { return Promise.resolve({ ok: false, error: '存储不可用' }); }
+    }
+
+    /* 改回本机最初的那个码：云端数据按码分账，回到原码即回到原码下的快照 */
+    function restoreOriginCode() {
+      var o = originCode();
+      if (!o) return Promise.resolve({ ok: false, error: '本机没有记录原始同步码' });
+      return setOwnerCode(o).then(function (r) {
+        return r && r.ok ? { ok: true, code: o } : r;
+      });
     }
 
     /* 通用云端操作中转：备份的写入/查询/删除也走同一张中转页。
@@ -481,7 +504,9 @@
       available: !!cloud,
       onMirror: onMirror,
       ownerCode: ownerCode,
+      originCode: originCode,
       setOwnerCode: setOwnerCode,
+      restoreOriginCode: restoreOriginCode,
       deviceInfo: deviceInfo,
       setDeviceName: setDeviceName,
       deviceMeta: deviceMeta,
