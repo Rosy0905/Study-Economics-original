@@ -28,6 +28,16 @@
     if (KB.UI && KB.UI.toast) KB.UI.toast(text);
   }
 
+  /* 面板层最后一道提示防线。云端接口已摊平错误，但 build 等本地抛错
+     仍可能是普通对象，统一交给 cloud.js 的同一函数处理，口径一致 */
+  function errText(e, fallback) {
+    try {
+      if (KB.CloudBackup && KB.CloudBackup.errText) return KB.CloudBackup.errText(e, fallback);
+    } catch (x) {}
+    var s = (e && e.message) || e;
+    return (s == null || s === '' || String(s) === '[object Object]') ? (fallback || '云端操作失败') : String(s);
+  }
+
   /* 面板挂载后把快照列表刷新函数挂到这里，同步码行的事件委托据此刷新 */
   var panelRefresh = null;
 
@@ -68,7 +78,7 @@
     }).then(function (ok) {
       if (!ok) return;
       Promise.resolve(KB.CloudBackup.restoreOriginCode()).then(function (r) {
-        if (!r || !r.ok) { say('恢复失败：' + ((r && r.error) || '请稍后重试')); return; }
+        if (!r || !r.ok) { say('恢复失败：' + (errText(r && r.error, '请稍后重试'))); return; }
         var inp = document.getElementById('cloudCodeInput');
         if (inp) { inp.value = r.code; inp.classList.add('masked'); }
         var eyeEl = document.getElementById('cloudCodeEye');
@@ -134,7 +144,7 @@
     }
     Promise.resolve(job).then(function (r) {
       apply.disabled = false;
-      if (!r || !r.ok) { say('应用失败：' + ((r && r.error) || '请稍后重试')); return; }
+      if (!r || !r.ok) { say('应用失败：' + (errText(r && r.error, '请稍后重试'))); return; }
       say('同步码已应用');
       input.classList.add('masked');
       var eyeEl = document.getElementById('cloudCodeEye');
@@ -268,7 +278,7 @@
         snapMeta.textContent = '';
         KB.CloudBackup.listSnapshots().then(function (res) {
           if (!res.ok) {
-            snapList.innerHTML = '<div class="cloud-snap-empty">云端暂不可用：' + esc(res.error || '') + '\n可能是网络问题、额度用尽或会员到期</div>';
+            snapList.innerHTML = '<div class="cloud-snap-empty">云端暂不可用：' + esc(errText(res.error, '')) + '\n可能是网络问题、额度用尽或会员到期</div>';
             return;
           }
           renderList(res.data || []);
@@ -290,7 +300,7 @@
         restoring = true;
         var id = item.getAttribute('data-id');
         KB.CloudBackup.fetchSnapshot(id).then(function (res) {
-          if (!res.ok) { toast('读取快照失败：' + (res.error || '')); return; }
+          if (!res.ok) { toast('读取快照失败：' + errText(res.error, '')); return; }
           var raw = res.data && res.data.payload;
           var obj = null;
           if (raw && typeof raw === 'object') obj = raw;
@@ -300,7 +310,7 @@
           }
           return sync.cloud.importObject(obj).then(function () { return true; });
         }).catch(function (err) {
-          toast('恢复中断：' + String((err && err.message) || err));
+          toast('恢复中断：' + errText(err, '请稍后重试'));
         }).then(function () {
           restoring = false;
         });
@@ -319,7 +329,7 @@
         })).then(function (ok) {
           if (!ok) return;
           KB.CloudBackup.deleteSnapshot(id).then(function (res) {
-            if (!res.ok) { toast('删除失败：' + (res.error || '')); return; }
+            if (!res.ok) { toast('删除失败：' + errText(res.error, '')); return; }
             if (!res.deleted) { toast('删除失败：快照不存在或已被清理'); return; }
             toast('快照已删除');
             refreshList();
@@ -347,7 +357,17 @@
         };
       }
 
+      /* 上传按钮两道门：数据没统计完不准点，没勾任何数据类也不准点。
+         图片必须依附正文，只勾图片时 build 会抛错，与其点下去再报错，
+         不如直接置灰。与导出面板的 syncExportBtn 同一口径 */
+      function syncUpBtn() {
+        if (!upOk) return;
+        var o = uploadOpts();
+        upOk.disabled = !prepared || !(o.study || o.config || o.history);
+      }
+
       function refreshUpSize() {
+        syncUpBtn();
         if (!upSize) return;
         if (!prepared) { upSize.textContent = '正在统计本机数据…'; return; }
         var bytes = prepared.estimate(uploadOpts());
@@ -369,6 +389,7 @@
         show(upOverlay);
         prepared = null;
         uploading = false;
+        if (upOk) { upOk.textContent = '上传到云端'; upOk.disabled = true; }
         upSize.textContent = '正在统计本机数据…';
         sync.cloud.prepare().then(function (p) {
           prepared = p;
@@ -381,6 +402,7 @@
         });
       }
 
+      if (cbStudy) cbStudy.addEventListener('change', refreshUpSize);
       if (cbImages) cbImages.addEventListener('change', refreshUpSize);
       if (cbConfig) cbConfig.addEventListener('change', refreshUpSize);
       if (cbHistory) cbHistory.addEventListener('change', refreshUpSize);
@@ -390,12 +412,19 @@
           if (uploading) return;
           uploading = true;
           upOk.textContent = '上传中…';
-          function reset() { uploading = false; upOk.textContent = '上传到云端'; }
+          upOk.disabled = true;
+          function reset() { uploading = false; upOk.textContent = '上传到云端'; syncUpBtn(); }
+          /* build 的兜底文案来自导出面板（图片跟着正文一起导出），
+             云上传场景里改成上传，免得让人以为点错了按钮 */
+          function upErr(e) {
+            var s = errText(e, '上传失败');
+            toast('上传失败：' + s.replace('一起导出', '一起上传'));
+          }
           var built;
           try { built = sync.cloud.build(uploadOpts()); }
           catch (err) {
             reset();
-            toast('上传失败：' + String((err && err.message) || err));
+            upErr(err);
             return;
           }
           Promise.resolve(built).then(function (payload) {
@@ -405,14 +434,14 @@
               summary: JSON.stringify({ v: 1, d: dev.id, n: dev.name, t: payload.note || '' })
             }).then(function (res) {
               reset();
-              if (!res.ok) { toast(res.error || '上传失败'); return; }
+              if (!res.ok) { toast(errText(res.error, '上传失败')); return; }
               hide(upOverlay);
               toast('已备份到云端：' + (payload.note || ''));
               refreshList();
             });
           }).catch(function (err) {
             reset();
-            toast('上传失败：' + String((err && err.message) || err));
+            upErr(err);
           });
         });
       }

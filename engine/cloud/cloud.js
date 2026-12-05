@@ -24,12 +24,40 @@
 
   function validCode(s) { return /^[a-z0-9]{6,16}$/.test(String(s || '')); }
 
-  /* 字符串的 UTF-8 字节数（中文按 3 字节估），云端表按字节数设 CHECK 上限 */
+  /* 把任意错误摊平成一句可读文本。
+     SDK 返回的 error 可能是 {code, details, hint} 这类没有 message 的对象，
+     直接 String 会得到 [object Object]，提示等于没说。这里按
+     message → error → 嵌套 message → hint → code → JSON 逐级取，
+     取不到就用兜底文案，并限制长度避免 toast 撑爆面板。 */
+  function errText(e, fallback) {
+    var fb = fallback || '云端操作失败';
+    var s = '';
+    if (e == null) return fb;
+    if (typeof e === 'string') s = e.trim();
+    else if (typeof e === 'object') {
+      if (typeof e.message === 'string') s = e.message.trim();
+      else if (typeof e.error === 'string') s = e.error.trim();
+      else if (e.error && typeof e.error === 'object' && typeof e.error.message === 'string') s = e.error.message.trim();
+      else if (typeof e.hint === 'string') s = ((e.code != null) ? e.code + '：' : '') + e.hint.trim();
+      else if (e.code != null) s = '错误码 ' + e.code;
+      else {
+        try { s = JSON.stringify(e) || ''; } catch (x) { s = ''; }
+        if (s === '{}' || s === '[]') s = '';
+      }
+    } else s = String(e);
+    if (!s || s === '[object Object]') return fb;
+    return s.length > 200 ? s.slice(0, 200) + '…' : s;
+  }
+
+  /* 字符串的 UTF-8 字节数，代理对按 4 字节计，与 engine/sync/core.js 同口径 */
   function utf8Bytes(str) {
     var n = 0;
     for (var i = 0; i < str.length; i++) {
       var c = str.charCodeAt(i);
-      n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF) { n += 4; i++; }
+      else n += 3;
     }
     return n;
   }
@@ -225,7 +253,7 @@
             global.clearTimeout(readyTimer);
             global.removeEventListener('message', onMsg);
             try { win.close(); } catch (e2) {}
-            resolve({ ok: false, error: String(d.error || '云端操作失败') });
+            resolve({ ok: false, error: errText(d.error, '云端操作失败') });
             return;
           }
           if (d.type !== 'eco-cloud-op-result' || d.opId !== opId) return;
@@ -235,7 +263,7 @@
           global.removeEventListener('message', onMsg);
           try { win.close(); } catch (e2) {}
           if (d.ok) resolve({ ok: true, data: d.data });
-          else resolve({ ok: false, error: String(d.error || '云端操作失败') });
+          else resolve({ ok: false, error: errText(d.error, '云端操作失败') });
         }
         global.addEventListener('message', onMsg);
       });
@@ -273,18 +301,18 @@
 
       if (!useRelay()) {
         return cloud.database.rpc('share_create_v2', argsWithMeta).then(function (r) {
-          if (r && r.error && noSuchFunction(r.error.message || r.error)) return cloud.database.rpc('share_create', args);
+          if (r && r.error && noSuchFunction(errText(r.error, ''))) return cloud.database.rpc('share_create', args);
           return r;
         }).then(function (r) {
-          if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
+          if (r && r.error) return { ok: false, error: errText(r.error, '云端操作失败') };
           return done();
         }).catch(function (e) {
-          return { ok: false, error: String((e && e.message) || e) };
+          return { ok: false, error: errText(e, '云端操作失败') };
         });
       }
       return relayOp({ kind: 'createShareV2', args: argsWithMeta }).then(function (res) {
         if (res.ok) return done();
-        if (!noSuchFunction(res.error)) return { ok: false, error: res.error || '云端操作失败' };
+        if (!noSuchFunction(errText(res.error, ''))) return { ok: false, error: errText(res.error, '云端操作失败') };
         return relayOp({ kind: 'createShare', args: args }).then(function (res2) {
           return res2.ok ? done() : { ok: false, error: res2.error || '云端操作失败' };
         });
@@ -351,17 +379,17 @@
       var args = { p_owner: ownerCode(), p_limit: 60 };
       if (!useRelay()) {
         return cloud.database.rpc('list_shares_v2', args).then(function (r) {
-          if (r && r.error && noSuchFunction(r.error.message || r.error)) return cloud.database.rpc('list_shares', args);
+          if (r && r.error && noSuchFunction(errText(r.error, ''))) return cloud.database.rpc('list_shares', args);
           return r;
         }).then(function (r) {
-          if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
+          if (r && r.error) return { ok: false, error: errText(r.error, '云端操作失败') };
           return { ok: true, data: (r.data || []) };
         }).catch(function (e) {
-          return { ok: false, error: String((e && e.message) || e) };
+          return { ok: false, error: errText(e, '云端操作失败') };
         });
       }
       return relayOp({ kind: 'listSharesV2', args: args }).then(function (res) {
-        if (res.ok || !noSuchFunction(res.error)) return res;
+        if (res.ok || !noSuchFunction(errText(res.error, ''))) return res;
         return relayOp({ kind: 'listShares', args: args });
       });
     }
@@ -413,10 +441,10 @@
       var task;
       if (!useRelay()) {
         task = cloud.database.rpc('snap_upload', args).then(function (r) {
-          if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
+          if (r && r.error) return { ok: false, error: errText(r.error, '云端操作失败') };
           return { ok: true };
         }).catch(function (e) {
-          return { ok: false, error: String((e && e.message) || e) };
+          return { ok: false, error: errText(e, '云端操作失败') };
         });
       } else {
         /* 上传按体量放宽超时：基础 20s + 每 250KB 加 1s + 修剪与装载 10s 余量 */
@@ -447,10 +475,10 @@
       var args = { p_code: ownerCode() };
       if (!useRelay()) {
         return cloud.database.rpc('snap_list', args).then(function (r) {
-          if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
+          if (r && r.error) return { ok: false, error: errText(r.error, '云端操作失败') };
           return { ok: true, data: (r.data || []) };
         }).catch(function (e) {
-          return { ok: false, error: String((e && e.message) || e) };
+          return { ok: false, error: errText(e, '云端操作失败') };
         });
       }
       return relayOp({ kind: 'listSnapshots', args: args });
@@ -463,12 +491,12 @@
       var args = { p_id: num, p_code: ownerCode() };
       if (!useRelay()) {
         return cloud.database.rpc('snap_fetch', args).then(function (r) {
-          if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
+          if (r && r.error) return { ok: false, error: errText(r.error, '云端操作失败') };
           if (!r.data || (Array.isArray(r.data) && !r.data.length)) return { ok: false, error: '快照不存在或已被清理' };
           var d = Array.isArray(r.data) ? r.data[0] : r.data;
           return { ok: true, data: d };
         }).catch(function (e) {
-          return { ok: false, error: String((e && e.message) || e) };
+          return { ok: false, error: errText(e, '云端操作失败') };
         });
       }
       /* 中转页回传的是云端数据原样，单行也用数组包着，这里与直连分支收成同一形状 */
@@ -487,15 +515,15 @@
       var args = { p_id: num, p_code: ownerCode() };
       if (!useRelay()) {
         return cloud.database.rpc('snap_delete', args).then(function (r) {
-          if (r && r.error) return { ok: false, error: String(r.error.message || r.error) };
+          if (r && r.error) return { ok: false, error: errText(r.error, '云端操作失败') };
           return { ok: true, deleted: !!(r && r.data === true) };
         }).catch(function (e) {
-          return { ok: false, error: String((e && e.message) || e) };
+          return { ok: false, error: errText(e, '云端操作失败') };
         });
       }
       /* 中转页回传的 data 与直连一致，是布尔值，这里收成同一形状 */
       return relayOp({ kind: 'deleteSnapshot', args: args }).then(function (res) {
-        if (!res || !res.ok) return { ok: false, error: (res && res.error) || '云端操作失败' };
+        if (!res || !res.ok) return { ok: false, error: errText(res && res.error, '云端操作失败') };
         return { ok: true, deleted: res.data === true };
       });
     }
@@ -520,7 +548,8 @@
       uploadSnapshot: uploadSnapshot,
       listSnapshots: listSnapshots,
       fetchSnapshot: fetchSnapshot,
-      deleteSnapshot: deleteSnapshot
+      deleteSnapshot: deleteSnapshot,
+      errText: errText
     };
   }
 
