@@ -815,6 +815,8 @@
       bindManageButton();
       D.msgsEl.addEventListener('click', function (e) {
         if (!S.selecting) return;
+        /* 勾选时清除文本选区，避免高亮残留 */
+        try { var sel = global.getSelection(); if (sel && !sel.isCollapsed) sel.removeAllRanges(); } catch (err) {}
         var div = e.target && e.target.closest ? e.target.closest('.ai-msg') : null;
         if (!div) div = msgAtPoint(e.clientY);
         if (!div) return;

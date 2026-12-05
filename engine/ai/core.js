@@ -284,7 +284,7 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(reapply);
       setTimeout(reapply, 240);
       A.nav.build();
-      if (!S.isSharedView) D.inputEl.focus({ preventScroll: true });
+      /* 开窗不聚焦输入框，避免还原的滚动位置被顶偏 */
     }
 
     /* ---------- 面板开关与尺寸 ---------- */

@@ -1,6 +1,10 @@
 /* AI 答疑助手：面板、消息、输入区、分享与进度条。
    色值全部走 tokens.css 的 --ai-*，本表不写字面色值。 */
 
+/* 点击高亮可继承，根元素设置可覆盖整页 */
+html,body{-webkit-tap-highlight-color:transparent;}
+button,input,select,textarea,label,a{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;}
+
 
 /* ===== 浮动按钮 ===== */
 .ai-fab{
@@ -124,8 +128,9 @@
 
 /* ---- 选择性分享 / 选择并删除（勾选片段再操作：链接、图片、删除） ---- */
 .ai-msgs.selecting .ai-msg{cursor:pointer;}
-/* 整行都可勾：空白处点到哪一行就选哪一条 */
-.ai-msgs.selecting{cursor:pointer;}
+/* 整行都可勾：空白处点到哪一行就选哪一条。
+   同时禁文本选中，手机上一点就整片蓝底很难看。 */
+.ai-msgs.selecting{cursor:pointer;-webkit-user-select:none;user-select:none;}
 /* 勾选态下收起每条消息的功能按钮，避免误触复制、重新生成、删除 */
 .ai-msgs.selecting .ai-msg-actions{opacity:0 !important;pointer-events:none !important;}
 .ai-select-box{position:absolute;top:7px;left:7px;width:20px;height:20px;border-radius:6px;border:2px solid var(--ai-c056);background:var(--ai-c057);display:none;align-items:center;justify-content:center;z-index:4;transition:background .12s,border-color .12s;}
