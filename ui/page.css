@@ -497,6 +497,20 @@ body[data-preset='tinted'] .card-item.variant-note:not(.favorited) .answer-inner
   letter-spacing: 0.3px;
 }
 
+/* 自测关掉后留在标签行末端的熟度点：三档各一色，未测不出点。
+   间距比 --label-gap 收窄一档；实色不加透明度，压视觉重量只动尺寸。 */
+.label .st-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: -2px;
+  flex: none;
+}
+
+.label .st-dot-ok { background: var(--st-ok-bar); }
+.label .st-dot-meh { background: var(--st-meh-bar); }
+.label .st-dot-no { background: var(--st-no-bar); }
+
 .card-actions {
   display: flex;
   gap: 6px;

@@ -273,11 +273,34 @@
     syncHidden();
   }
 
+  /* 头部标签行末端的三色圆点：表示这张卡上次自评的档位。
+     只在自测关闭时出现，未测过的卡不出点。 */
+  function paintDot(card, m) {
+    var label = card.querySelector('.card-header .label');
+    if (!label) return;
+
+    var dot = label.querySelector('.st-dot');
+    if (!m) {
+      if (dot) dot.remove();
+      return;
+    }
+    if (!dot) {
+      dot = document.createElement('span');
+      dot.className = 'st-dot';
+      label.appendChild(dot);
+    }
+    dot.className = 'st-dot st-dot-' + m;
+    dot.title = labels()[m] || '';
+  }
+
   function paint(card, id) {
     var m = marks[id] || '';
     card.classList.remove('st-ok', 'st-meh', 'st-no');
     /* 只在自测开着时染色：关掉之后卡片要跟没标过一样 */
     if (on && m) card.classList.add('st-' + m);
+
+    /* 圆点与自测态的染色、自评按钮互斥 */
+    paintDot(card, on ? '' : m);
 
     var rate = card.querySelector('.st-rate');
     if (rate) {
