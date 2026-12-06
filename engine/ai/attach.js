@@ -271,25 +271,47 @@
     function buildApiMessages(systemContent, history) {
       var out = [{ role: 'system', content: systemContent }];
       var recent = history.slice(-L.apiRecentMsgs);
+      /* 截断点落在回复上时，前移到提问 */
+      while (recent.length && recent[0].role !== 'user') recent.shift();
       var imgCount = 0;
       var allowImg = [];
       for (var i = recent.length - 1; i >= 0; i--) {
         var m = recent[i];
         allowImg[i] = false;
-        if (m.role === 'user' && m.attachments && m.attachments.length) {
+        if (m && m.role === 'user' && m.attachments && m.attachments.length) {
           var n = 0;
-          m.attachments.forEach(function (a) { if (a.type === 'image') n++; });
+          m.attachments.forEach(function (a) { if (a && a.type === 'image') n++; });
           if (n > 0 && imgCount + n <= L.maxImagesReq) {
             allowImg[i] = true;
             imgCount += n;
           }
         }
       }
+      /* 文本与分段内容统一成数组 */
+      function toParts(x) {
+        if (typeof x === 'string') return [{ type: 'text', text: x }];
+        if (Array.isArray(x)) return x;
+        return [{ type: 'text', text: String(x == null ? '' : x) }];
+      }
+      function joinContent(a, b) {
+        if (typeof a === 'string' && typeof b === 'string') return a + '\n\n' + b;
+        return toParts(a).concat(toParts(b));
+      }
+      /* 相邻两条提问或两条回复合并成一条 */
+      function pushMsg(role, content) {
+        var last = out[out.length - 1];
+        if (last && last.role === role) last.content = joinContent(last.content, content);
+        else out.push({ role: role, content: content });
+      }
       recent.forEach(function (m, i) {
+        /* 只发送提问与回复，其它角色丢弃 */
+        if (!m || (m.role !== 'user' && m.role !== 'assistant')) return;
+        var txt = typeof m.content === 'string' ? m.content : (m.content == null ? '' : m.content);
         if (m.role === 'user' && m.attachments && m.attachments.length) {
           var parts = [];
-          if (m.content) parts.push({ type: 'text', text: m.content });
+          if (typeof txt === 'string' && txt) parts.push({ type: 'text', text: txt });
           m.attachments.forEach(function (a) {
+            if (!a) return;
             if (a.type === 'image') {
               if (allowImg[i] && a.dataUrl) {
                 parts.push({ type: 'image_url', image_url: { url: a.dataUrl } });
@@ -297,14 +319,29 @@
                 parts.push({ type: 'text', text: '【早前上传的图片：' + (a.name || '图片') + '（为节省上下文已省略图片内容）】' });
               }
             } else if (a.type === 'text') {
-              parts.push({ type: 'text', text: '【用户上传的文件：' + (a.name || '文件') + '】\n' + a.text });
+              parts.push({ type: 'text', text: '【用户上传的文件：' + (a.name || '文件') + '】\n' + (a.text || '') });
             }
           });
-          out.push({ role: 'user', content: parts });
-        } else if (m.content) {
-          out.push({ role: m.role, content: m.content });
+          /* 附件全部不可用时跳过，不留空内容 */
+          if (parts.length) pushMsg('user', parts);
+          return;
         }
+        if (typeof txt === 'string' ? txt.trim() : true) pushMsg(m.role, txt);
       });
+      /* 开头不是提问的回复去掉 */
+      while (out.length > 1 && out[1].role !== 'user') out.splice(1, 1);
+      /* 末尾是回复时去掉，保证以提问结尾 */
+      while (out.length > 1 && out[out.length - 1].role !== 'user') out.pop();
+      /* 窗口里没有提问时，补上最近一条提问 */
+      if (out.length === 1) {
+        for (var j = history.length - 1; j >= 0; j--) {
+          var h = history[j];
+          if (h && h.role === 'user' && typeof h.content === 'string' && h.content.trim()) {
+            out.push({ role: 'user', content: h.content });
+            break;
+          }
+        }
+      }
       return out;
     }
 
