@@ -192,8 +192,8 @@
 
     var preset = document.body.dataset.preset || 'tinted';
     /* 渲染方式逐页可写：PROJECT_CONFIG.math 或模块自己覆盖，默认 unicode。
-       与 preset 彻底分开——preset 只说公式要不要底色。 */
-    var math = (M.math || P.math) === 'latex' ? 'latex' : 'unicode';
+       preset 为 LaTeX 时渲染器同步切过去，首帧即正确。 */
+    var math = (preset === 'latex' || (M.math || P.math) === 'latex') ? 'latex' : 'unicode';
     var values = KB.Filters.emptyValues(M);
     var keyword = '';
     var favorites = KB.Store.get(M.id, 'favs', []) || [];
@@ -336,14 +336,17 @@
 
       var tmp = document.createElement('div');
       tmp.innerHTML = html;
-      el.replaceWith(tmp.firstChild);
+
+      /* 换进列表后 tmp 已空，注水要用新节点 */
+      var node = tmp.firstChild;
+      el.replaceWith(node);
 
       if (openIds[id]) {
         KB.UI.toggleAnswer(grid, id, true);
         if (KB.Notes) KB.Notes.followAnswer(grid, id, true);
       }
 
-      if (KB.Blobs) KB.Blobs.hydrate(tmp.firstChild);
+      if (KB.Blobs) KB.Blobs.hydrate(node);
       if (KB.SelfTest) KB.SelfTest.refresh();
     }
 
@@ -542,11 +545,25 @@
     }
 
     function applyPreset(next) {
-      preset = next;
       /* demo 的三款里，LaTeX 那款同时在切渲染器；其余两款只在切底色。
          生成真实项目不带这个切换，math 由配置一次定死。 */
-      math = next === 'latex' ? 'latex' : ((M.math || P.math) === 'latex' ? 'latex' : 'unicode');
+      var wasMath = math;
+      var nextMath = next === 'latex' ? 'latex' : ((M.math || P.math) === 'latex' ? 'latex' : 'unicode');
+      preset = next;
+      document.body.dataset.preset = next;
+      /* 只换底色时不重绘，展开态与滚动位置保留 */
+      if (nextMath === wasMath) return;
+
+      var keep = Object.keys(openIds);
+      math = nextMath;
       render();
+      /* 重绘后按原样恢复展开 */
+      keep.forEach(function (id) {
+        if (!grid.querySelector('.card-item[data-id="' + id + '"]')) return;
+        openIds[id] = true;
+        KB.UI.toggleAnswer(grid, id, true);
+        if (KB.Notes) KB.Notes.followAnswer(grid, id, true);
+      });
     }
 
     /* ---- 装配 ---- */

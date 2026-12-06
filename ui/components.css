@@ -619,9 +619,10 @@ body.single-on .st-bar { max-width: var(--single-max); }
 .st-b-view { margin-left: auto; }
 
 @media (hover: hover) and (pointer: fine) {
-  .st-b-ok:hover { background: var(--st-rate-hover-bg); border-color: var(--st-rate-ok-sel-border); color: var(--st-rate-ok-sel-fg); }
-  .st-b-meh:hover { background: var(--st-meh-hover-bg); border-color: var(--st-rate-meh-sel-border); color: var(--st-rate-meh-sel-fg); }
-  .st-b-no:hover { background: var(--st-no-hover-bg); border-color: var(--st-rate-no-sel-border); color: var(--st-rate-no-sel-fg); }
+  /* 已经标过档就不再给悬停反馈，免得把选中的颜色盖掉 */
+  .st-b-ok:hover:not(.sel) { background: var(--st-rate-hover-bg); border-color: var(--st-rate-ok-sel-border); color: var(--st-rate-ok-sel-fg); }
+  .st-b-meh:hover:not(.sel) { background: var(--st-meh-hover-bg); border-color: var(--st-rate-meh-sel-border); color: var(--st-rate-meh-sel-fg); }
+  .st-b-no:hover:not(.sel) { background: var(--st-no-hover-bg); border-color: var(--st-rate-no-sel-border); color: var(--st-rate-no-sel-fg); }
   .st-b-view:hover { background: var(--st-chip-sel-bg); border-color: var(--st-chip-sel-border); }
 }
 
