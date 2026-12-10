@@ -366,9 +366,11 @@
       /* 图片跟着学习数据：勾上图片就把学习数据一并勾上，
          免得出现「勾了图片、勾了 AI 历史，却一张图都没带走」的组合 */
       function onImagesChange() {
-        if (!expImages || !expImages.checked || !expStudy) return;
-        if (expStudy.checked) return;
-        expStudy.checked = true;
+        if (expImages && expImages.checked && expStudy && !expStudy.checked) {
+          expStudy.checked = true;
+        }
+        /* 勾与取消勾两个方向都要重估体积；旧版在这两个分支提前返回，
+           体积条停在上一次的数字，出现勾选已变、大小残留 */
         refreshSize();
       }
 
